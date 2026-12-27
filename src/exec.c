@@ -2207,6 +2207,7 @@ static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* 
         var* nullable v = NULL;
         int via_ref = 0;
         int ref_conflict = 0;
+        int temp_new = 0;
         var* nullable raw = var_find_raw(sh->scope, ai->name);
         if (raw && (raw->attrs & V_NAMEREF)) {
                 via_ref = 1;
@@ -2216,7 +2217,8 @@ static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* 
         } else {
                 v = scope ? var_find_local(scope, ai->name) : var_find(sh->scope, ai->name);
         }
-        if (v && (v->attrs & V_READONLY)) {
+        if ((v && (v->attrs & V_READONLY)) ||
+            (scope && !v && raw && (raw->attrs & V_READONLY))) {
                 warnx_("%s: readonly variable", ai->name);
                 free(rsub);
                 /* a temporary assignment is skipped, the command still runs */
@@ -2239,8 +2241,23 @@ static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* 
                 if (scope)
                         v->attrs |= V_EXPORT;
         } else if (scope) {
-                if (!v)
+                if (!v) {
                         v = var_create(scope, ai->name);
+                        temp_new = 1;
+                        if (ai->append && raw) {
+                                /* bash builds a temporary scalar from the old
+                                 * value and conversion attrs, then keeps only x */
+                                if (raw->attrs & V_ARRAY) {
+                                        char* nullable ov = var_array_get(raw, 0);
+                                        if (ov)
+                                                v->value = xstrdup(ov);
+                                } else if (!(raw->attrs & V_ASSOC) && raw->value) {
+                                        v->value = xstrdup(raw->value);
+                                }
+                                v->attrs |= raw->attrs &
+                                            (V_INTEGER | V_UPPER | V_LOWER | V_CAPCASE);
+                        }
+                }
                 v->attrs |= V_EXPORT;
         } else {
                 v = var_set(sh->scope, ai->name);
@@ -2248,6 +2265,8 @@ static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* 
 
         int append = ai->append;
         char* nonnull val = sh_convert_value(sh, v, ai->value, &append);
+        if (temp_new)
+                v->attrs &= ~(V_INTEGER | V_UPPER | V_LOWER | V_CAPCASE);
 
         if (eff_sub) {
                 if (v->attrs & V_ASSOC) {
