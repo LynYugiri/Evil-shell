@@ -27,7 +27,6 @@ Incredibly fast — even 2x faster than dash under certain circumstances.
 
 - Still in early development; the code changes rapidly.
 - No interactive-mode builtins yet (e.g. `complete`, `bind`), but there is readline support for basic line editing.
-- Not very stable.
 - Android/Termux builds need manual adaptation (Android API 31 required).
 - Not ready for production use.
 
