@@ -130,7 +130,7 @@ release++: pgo autofdo
 	@echo "  AutoFDO:          $(AUTOFDO_DIR)/use/evil"
 
 # benchmark the current release build against bash (see bench/bench.py)
-bench: pgo
+bench: release
 	@python3 bench/bench.py
 
 format:

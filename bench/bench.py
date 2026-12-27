@@ -2,7 +2,7 @@
 import json, os, statistics, subprocess, sys, time
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-EVIL = os.environ.get("EVIL", os.path.join(BASE, "..", "build", "pgo", "use", "evil"))
+EVIL = os.environ.get("EVIL", os.path.join(BASE, "..", "build", "release", "evil"))
 BASH = os.environ.get("BASH", "/usr/bin/bash")
 
 # (name, arg-count, iterations)
