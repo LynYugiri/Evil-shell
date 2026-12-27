@@ -8,6 +8,11 @@
 #   description:object
 
 ## Commit:2a76c5d 2026-12-27
+archlinux , gentoo linux software:bashtop
+archlinux , gentoo linux software:genfstab
+archlinux , gentoo linux software:neofetch
+archlinux software:makepkg
+archlinux software:mkinitcpio
 gentoo ebuild:acct-group/adm
 gentoo ebuild:acct-group/audio
 gentoo ebuild:acct-group/avahi
@@ -1444,6 +1449,7 @@ gentoo ebuild:sys-apps/attr
 gentoo ebuild:sys-apps/baselayout
 gentoo ebuild:sys-apps/bubblewrap
 gentoo ebuild:sys-apps/coreutils
+gentoo ebuild:sys-apps/cpuid
 gentoo ebuild:sys-apps/dbus
 gentoo ebuild:sys-apps/debianutils
 gentoo ebuild:sys-apps/diffutils
@@ -1730,8 +1736,3 @@ gentoo ebuild:x11-themes/adwaita-icon-theme
 gentoo ebuild:x11-themes/adwaita-icon-theme-legacy
 gentoo ebuild:x11-themes/hicolor-icon-theme
 gentoo ebuild:x11-themes/sound-theme-freedesktop
-archlinux , gentoo linux software:neofetch
-archlinux , gentoo linux software:bashtop
-archlinux software:makepkg
-archlinux software:mkinitcpio
-archlinux , gentoo linux software:genfstab
