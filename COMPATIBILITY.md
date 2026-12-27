@@ -1736,3 +1736,6 @@ gentoo ebuild:x11-themes/adwaita-icon-theme
 gentoo ebuild:x11-themes/adwaita-icon-theme-legacy
 gentoo ebuild:x11-themes/hicolor-icon-theme
 gentoo ebuild:x11-themes/sound-theme-freedesktop
+gentoo ebuild:net-p2p/qbittorrent-enhanced
+gentoo ebuild:net-libs/libtorrent-rasterbar
+gentoo ebuild:dev-libs/geoip
