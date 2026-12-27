@@ -444,14 +444,47 @@ var* nullable var_find_raw(var_scope* nullable s, const char* nonnull name)
 static var* nullable nameref_walk(var_scope* nullable s, const char* nonnull name,
                                   const char* nullable sub,
                                   char* nullable* nullable sub_out,
-                                  char* nullable* nullable name_out, int* nullable conflict)
+                                  char* nullable* nullable name_out, int* nullable conflict,
+                                  int* nullable circular)
 {
         char* nonnull cur_name = xstrdup(name);
         char* nullable cur_sub = sub ? xstrdup(sub) : NULL;
-        int guard = 0;
+        char* seen[18];
+        int nseen = 0;
         for (;;) {
+                for (int i = 0; i < nseen; i++) {
+                        if (!strcmp(seen[i], cur_name)) {
+                                for (int k = 0; k < nseen; k++)
+                                        free(seen[k]);
+                                free(cur_name);
+                                free(cur_sub);
+                                if (circular)
+                                        *circular = 1;
+                                if (sub_out)
+                                        *sub_out = NULL;
+                                if (name_out)
+                                        *name_out = NULL;
+                                return NULL;
+                        }
+                }
+                if (nseen >= 16) {
+                        for (int k = 0; k < nseen; k++)
+                                free(seen[k]);
+                        free(cur_name);
+                        free(cur_sub);
+                        if (circular)
+                                *circular = 1;
+                        if (sub_out)
+                                *sub_out = NULL;
+                        if (name_out)
+                                *name_out = NULL;
+                        return NULL;
+                }
+                seen[nseen++] = xstrdup(cur_name);
                 var* nullable v = var_find_raw(s, cur_name);
-                if (!v || !(v->attrs & V_NAMEREF) || !v->value || guard++ > 16) {
+                if (!v || !(v->attrs & V_NAMEREF) || !v->value) {
+                        for (int k = 0; k < nseen; k++)
+                                free(seen[k]);
                         if (sub_out)
                                 *sub_out = cur_sub;
                         else
@@ -480,6 +513,8 @@ static var* nullable nameref_walk(var_scope* nullable s, const char* nonnull nam
                                 free(tsub);
                                 free(cur_name);
                                 free(cur_sub);
+                                for (int k = 0; k < nseen; k++)
+                                        free(seen[k]);
                                 if (conflict)
                                         *conflict = 1;
                                 if (sub_out)
@@ -498,7 +533,8 @@ static var* nullable var_deref(var_scope* nullable s, var* nullable v)
 {
         if (!v || !(v->attrs & V_NAMEREF) || !v->value)
                 return v;
-        return nameref_walk(s, v->name, NULL, NULL, NULL, NULL);
+        int circular = 0;
+        return nameref_walk(s, v->name, NULL, NULL, NULL, NULL, &circular);
 }
 
 var* nullable var_find(var_scope* nullable s, const char* nonnull name)
@@ -511,7 +547,7 @@ char* nonnull var_nameref_target(var_scope* nonnull s, const char* nonnull name)
 {
         char* nullable n = NULL;
         char* nullable sub = NULL;
-        nameref_walk(s, name, NULL, &sub, &n, NULL);
+        nameref_walk(s, name, NULL, &sub, &n, NULL, NULL);
         if (sub && *sub) {
                 strbuf b;
                 sb_init(&b);
@@ -527,20 +563,32 @@ char* nonnull var_nameref_target(var_scope* nonnull s, const char* nonnull name)
         return n ? n : xstrdup("");
 }
 
-var* nullable var_resolve(var_scope* nullable s, const char* nonnull name,
-                          const char* nullable sub, char* nullable* nullable sub_out,
-                          int* nullable conflict)
+var* nullable var_resolve_ex(var_scope* nullable s, const char* nonnull name,
+                             const char* nullable sub, char* nullable* nullable sub_out,
+                             char* nullable* nullable name_out, int* nullable conflict,
+                             int* nullable circular)
 {
         if (conflict)
                 *conflict = 0;
+        if (circular)
+                *circular = 0;
         /* common case: no nameref -> no allocation */
         var* nullable fv = var_find_raw(s, name);
         if (!fv || !(fv->attrs & V_NAMEREF) || !fv->value) {
+                if (name_out)
+                        *name_out = xstrdup(name);
                 if (sub_out)
                         *sub_out = sub ? xstrdup(sub) : NULL;
                 return fv;
         }
-        return nameref_walk(s, name, sub, sub_out, NULL, conflict);
+        return nameref_walk(s, name, sub, sub_out, name_out, conflict, circular);
+}
+
+var* nullable var_resolve(var_scope* nullable s, const char* nonnull name,
+                          const char* nullable sub, char* nullable* nullable sub_out,
+                          int* nullable conflict)
+{
+        return var_resolve_ex(s, name, sub, sub_out, NULL, conflict, NULL);
 }
 
 var* nullable var_find_local(var_scope* nullable s, const char* nonnull name)
@@ -596,10 +644,17 @@ var* nonnull var_set(var_scope* nonnull s, const char* nonnull name)
                 return v;
         /* unresolved nameref: create its target in the global scope */
         char* nullable final_name = NULL;
-        var* nullable r = nameref_walk(s, name, NULL, NULL, &final_name, NULL);
+        int circular = 0;
+        var* nullable r = nameref_walk(s, name, NULL, NULL, &final_name, NULL, &circular);
         if (r) {
                 free(final_name);
                 return v ? v : r;
+        }
+        if (circular) {
+                var* nullable raw = var_find_raw(s, name);
+                if (raw)
+                        return raw;
+                return var_create(scope_root(s), name);
         }
         var* nonnull created = var_create(scope_root(s), final_name);
         free(final_name);

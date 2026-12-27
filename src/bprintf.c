@@ -328,9 +328,9 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         if (!(*q == '_' || isalnum((unsigned char)*q)))
                                 ok = 0;
                 if (ok && *q == '[') {
-                        /* a subscript must close at the end of the name */
+                        /* a subscript must be non-empty and close at the end */
                         const char* nullable rb = strchr(q, ']');
-                        if (!rb || rb[1])
+                        if (!rb || rb[1] || rb == q + 1)
                                 ok = 0;
                 }
                 if (!ok) {
@@ -392,6 +392,8 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         }
                         int prec = -1;
                         if (*p == '.') {
+                                int dot_pos = n;
+                                int neg_star = 0;
                                 spec_put(spec, &n, *p++);
                                 while (*p && (isdigit((unsigned char)*p) || *p == '*')) {
                                         if (*p == '*') {
@@ -404,6 +406,9 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                                         int pl = snprintf(pb, sizeof(pb), "%d", pv);
                                                         for (int k = 0; k < pl; k++)
                                                                 spec_put(spec, &n, pb[k]);
+                                                } else {
+                                                        neg_star = 1;
+                                                        prec = -1;
                                                 }
                                                 p++;
                                         } else {
@@ -411,6 +416,8 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                                 spec_put(spec, &n, *p++);
                                         }
                                 }
+                                if (neg_star && prec < 0)
+                                        n = dot_pos; /* negative *: precision omitted */
                         }
                         while (*p && strchr("hlLjzt", *p))
                                 p++;
@@ -464,7 +471,8 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                 }
                         }
                         char conv = *p ? *p++ : 0;
-                        const char* nonnull arg = argi < argc ? argv[argi++] : "";
+                        int have_arg = argi < argc;
+                        const char* nonnull arg = have_arg ? argv[argi++] : "";
                         char* nullable endp = NULL;
                         switch (conv) {
                         case 's':
@@ -519,7 +527,7 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         case 'd':
                         case 'i': {
                                 int nerr = 0;
-                                intmax_t nv = printf_num_arg(arg, &nerr, 0);
+                                intmax_t nv = have_arg ? printf_num_arg(arg, &nerr, 0) : 0;
                                 num_err |= nerr;
                                 spec[n++] = 'j';
                                 spec[n++] = 'd';
@@ -532,7 +540,7 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         case 'x':
                         case 'X': {
                                 int nerr = 0;
-                                intmax_t nv = printf_num_arg(arg, &nerr, 1);
+                                intmax_t nv = have_arg ? printf_num_arg(arg, &nerr, 1) : 0;
                                 num_err |= nerr;
                                 spec[n++] = 'j';
                                 spec[n++] = conv;
@@ -553,9 +561,14 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                 sb_printf(&out, spec, arg);
                                 break;
                         case 'n': {
+                                if (!sh_is_valid_name(arg)) {
+                                        warnx_("printf: `%s': not a valid identifier", arg);
+                                        fmt_err = 1;
+                                        break;
+                                }
                                 char nb[32];
                                 snprintf(nb, sizeof(nb), "%zu", out.len);
-                                assign_name_value(sh, arg, nb);
+                                (void)assign_name_value(sh, arg, nb);
                                 break;
                         }
                         case 'f':
@@ -564,31 +577,40 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         case 'E':
                         case 'g':
                         case 'G':
+                        case 'a':
+                        case 'A': {
+                                double dv = 0.0;
+                                long double lv = 0.0L;
+                                if (have_arg) {
+                                        errno = 0;
+                                        endp = NULL;
+                                        if (sh->opts.posix)
+                                                dv = strtod(arg, &endp);
+                                        else
+                                                lv = strtold(arg, &endp);
+                                        if (!*arg || endp == arg || (endp && *endp) ||
+                                            errno == ERANGE) {
+                                                warnx_("printf: %s: invalid number", arg);
+                                                num_err = 1;
+                                        }
+                                }
                                 if (sh->opts.posix) {
                                         spec[n++] = conv == 'F' ? 'f' : conv;
                                         spec[n] = 0;
-                                        sb_printf(&out, spec, strtod(arg, &endp));
+                                        sb_printf(&out, spec, dv);
                                 } else {
-                                        /* bash uses long double */
                                         spec[n++] = 'L';
                                         spec[n++] = conv == 'F' ? 'f' : conv;
                                         spec[n] = 0;
-                                        sb_printf(&out, spec, strtold(arg, &endp));
+                                        sb_printf(&out, spec, lv);
                                 }
                                 break;
-                        case 'a':
-                        case 'A':
-                                /* bash formats a long double: %La keeps the raw
-                                 * significand (e.g. 0xcp-3 for 1.5) */
-                                spec[n++] = 'L';
-                                spec[n++] = conv;
-                                spec[n] = 0;
-                                sb_printf(&out, spec, strtold(arg, &endp));
-                                break;
+                        }
                         default:
-                                /* bash prints nothing for a bad conversion */
+                                /* bash stops output at an invalid conversion */
+                                warnx_("printf: `%c': invalid format character", conv);
                                 fmt_err = 1;
-                                break;
+                                goto done;
                         }
                 }
                 if (argi == arg_before)
@@ -597,10 +619,11 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 
 done:
         int noassign = 0;
+        int assign_err = 0;
         if (varname) {
                 noassign = sh_var_noassign(sh, varname);
                 if (!noassign)
-                        assign_name_value(sh, varname, out.s ? out.s : "");
+                        assign_err = assign_name_value(sh, varname, out.s ? out.s : "") != 0;
         } else {
                 if (out.len)
                         fwrite(out.s, 1, out.len, stdout);
@@ -611,5 +634,5 @@ done:
                 clearerr(stdout);
                 return 1;
         }
-        return (num_err || fmt_err || noassign) ? 1 : 0;
+        return (num_err || fmt_err || noassign || assign_err) ? 1 : 0;
 }

@@ -67,6 +67,31 @@ static char* nullable search_path(shell* nonnull sh, const char* nonnull name)
         return search_path_mode(sh, name, X_OK);
 }
 
+/* command -v / type -t find readable regular files even without +x */
+static char* nullable search_path_readable(shell* nonnull sh, const char* nonnull name)
+{
+        if (!name || !*name)
+                return NULL;
+        if (strchr(name, '/')) {
+                struct stat st;
+                if (access(name, R_OK) == 0 && stat(name, &st) == 0 && S_ISREG(st.st_mode))
+                        return xstrdup(name);
+                return NULL;
+        }
+        const char* nullable path = var_get_str(sh->scope, "PATH");
+        if (!path)
+                path = SH_DEFAULT_PATH;
+        const char* nonnull cur = path;
+        char* nullable cand;
+        while ((cand = path_search_next(path, &cur, name))) {
+                struct stat st;
+                if (access(cand, R_OK) == 0 && stat(cand, &st) == 0 && S_ISREG(st.st_mode))
+                        return cand;
+                free(cand);
+        }
+        return NULL;
+}
+
 static const struct {
         const char* nonnull name;
         int sig;
@@ -751,12 +776,12 @@ int bi_exit(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 long long v = strtoll(a, &end, 10);
                 if (!*a || (end && *end) || errno == ERANGE) {
                         warnx_("exit: %s: numeric argument required", a);
-                        sh_throw(sh, EXN_EXIT, 2, 0);
+                        return 2;
                 }
                 if (idx + 1 < argc) {
-                        /* bash's no_args(): report and discard with EX_BADUSAGE */
+                        /* bash 5.3: report usage error without exiting */
                         warnx_("exit: too many arguments");
-                        sh_throw(sh, EXN_EXIT, 2, 0);
+                        return 2;
                 }
                 code = (int)(v & 0xff);
         }
@@ -784,7 +809,7 @@ int bi_return(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         code = 2;
                 } else if (idx + 1 < argc) {
                         warnx_("return: too many arguments");
-                        sh_throw(sh, EXN_EXIT, 2, 0);
+                        code = 2;
                 } else {
                         code = (int)(v & 0xff);
                 }
@@ -928,6 +953,8 @@ static int* nullable set_option_ptr(shell* nonnull sh, const char* nonnull name)
                 return &sh->opts.functrace;
         if (!strcmp(name, "errtrace"))
                 return &sh->opts.errtrace;
+        if (!strcmp(name, "keyword"))
+                return &sh->opts.keyword;
         return NULL;
 }
 
@@ -978,8 +1005,16 @@ static void print_options(shell* nonnull sh, int reusable)
 static int set_named_option(shell* nonnull sh, const char* nonnull name, int on)
 {
         int* nullable p = set_option_ptr(sh, name);
-        if (!p)
-                p = set_extra_opt_ptr(sh, name, 1);
+        if (!p) {
+                int known = 0;
+                for (int k = 0; option_names[k]; k++)
+                        if (!strcmp(option_names[k], name)) {
+                                known = 1;
+                                break;
+                        }
+                if (known)
+                        p = set_extra_opt_ptr(sh, name, 1);
+        }
         if (!p) {
                 warnx_("set: %s: invalid option name", name);
                 return 0;
@@ -988,15 +1023,139 @@ static int set_named_option(shell* nonnull sh, const char* nonnull name, int on)
         return 1;
 }
 
+static int set_cmp_var(const void* nonnull a, const void* nonnull b)
+{
+        return strcmp((*(var* const*)a)->name, (*(var* const*)b)->name);
+}
+
+static int set_has_ctrl(const char* nonnull s)
+{
+        for (; *s; s++)
+                if ((unsigned char)*s < 0x20 || *s == 0x7f)
+                        return 1;
+        return 0;
+}
+
+static void set_put_ctrl(const char* nonnull s)
+{
+        fputs("$'", stdout);
+        for (const unsigned char* nonnull p = (const unsigned char*)s; *p; p++) {
+                switch (*p) {
+                case '\n': fputs("\\n", stdout); break;
+                case '\t': fputs("\\t", stdout); break;
+                case '\r': fputs("\\r", stdout); break;
+                case '\a': fputs("\\a", stdout); break;
+                case '\b': fputs("\\b", stdout); break;
+                case '\f': fputs("\\f", stdout); break;
+                case '\v': fputs("\\v", stdout); break;
+                case '\\': fputs("\\\\", stdout); break;
+                case '\'': fputs("\\'", stdout); break;
+                default:
+                        if (*p < 0x20 || *p == 0x7f)
+                                printf("\\%03o", *p);
+                        else
+                                putchar(*p);
+                }
+        }
+        putchar('\'');
+}
+
+static void set_put_dq(const char* nonnull s)
+{
+        if (set_has_ctrl(s)) {
+                set_put_ctrl(s);
+                return;
+        }
+        putchar('"');
+        for (; *s; s++) {
+                if (*s == '"' || *s == '\\' || *s == '$' || *s == '`')
+                        putchar('\\');
+                putchar(*s);
+        }
+        putchar('"');
+}
+
+static void set_put_sq(const char* nonnull s)
+{
+        if (set_has_ctrl(s)) {
+                set_put_ctrl(s);
+                return;
+        }
+        int need = !*s;
+        for (const char* nonnull p = s; !need && *p; p++)
+                if (!(isalnum((unsigned char)*p) || strchr("_./:@%+=,-", *p)))
+                        need = 1;
+        if (!need) {
+                fputs(s, stdout);
+                return;
+        }
+        putchar('\'');
+        for (const char* nonnull p = s; *p; p++) {
+                if (*p == '\'')
+                        fputs("'\\''", stdout);
+                else
+                        putchar(*p);
+        }
+        putchar('\'');
+}
+
+static void set_print_var(var* nonnull v)
+{
+        fputs(v->name, stdout);
+        putchar('=');
+        if (v->attrs & V_ARRAY) {
+                putchar('(');
+                var_array_iter it;
+                intmax_t idx;
+                char* nonnull av;
+                var_array_iter_init(&it, v);
+                int first = 1;
+                while (var_array_iter_next(&it, &idx, &av)) {
+                        if (!first)
+                                putchar(' ');
+                        first = 0;
+                        printf("[%jd]=", idx);
+                        set_put_dq(av);
+                }
+                putchar(')');
+        } else if (v->attrs & V_ASSOC) {
+                putchar('(');
+                for (size_t i = 0; i < v->assoc_len; i++) {
+                        const char* nonnull key = v->assoc[i].key;
+                        int plain = 1;
+                        for (const char* nonnull p = key; *p; p++)
+                                if (!isalnum((unsigned char)*p) && !strchr("_.-", *p)) {
+                                        plain = 0;
+                                        break;
+                                }
+                        putchar('[');
+                        if (plain)
+                                fputs(key, stdout);
+                        else
+                                set_put_dq(key);
+                        putchar(']');
+                        putchar('=');
+                        set_put_dq(v->assoc[i].val);
+                        putchar(' ');
+                }
+                putchar(')');
+        } else if (v->value) {
+                set_put_sq(v->value);
+        }
+        putchar('\n');
+}
+
 int bi_set(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
         if (argc == 1) {
-                /* print all variables */
+                /* print all variables sorted by name (bash) */
                 strvec seen;
                 sv_init(&seen);
-                strvec lines;
-                sv_init(&lines);
+                var* nullable* nullable vars = NULL;
+                size_t nv = 0;
                 for (var_scope* nullable s = sh->scope; s; s = s->parent) {
+                        if (s->temporary)
+                                continue;
                         for (size_t i = 0; i < s->nbuckets; i++) {
                                 for (var* nullable v = s->buckets[i]; v; v = v->next) {
                                         int dup = 0;
@@ -1008,23 +1167,18 @@ int bi_set(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                         if (dup)
                                                 continue;
                                         sv_push(&seen, xstrdup(v->name));
-                                        strbuf b;
-                                        sb_init(&b);
-                                        sb_printf(&b, "%s=%s", v->name, v->value ? v->value : "");
-                                        sv_push_owned(&lines, sb_finish(&b));
+                                        vars = xrealloc(vars, (nv + 1) * sizeof(*vars));
+                                        vars[nv++] = v;
                                 }
                         }
                 }
-                for (size_t i = 0; i < lines.len; i++)
-                        for (size_t j = i + 1; j < lines.len; j++)
-                                if (strcmp(lines.v[i], lines.v[j]) > 0) {
-                                        char* nullable t = lines.v[i];
-                                        lines.v[i] = lines.v[j];
-                                        lines.v[j] = t;
-                                }
-                for (size_t i = 0; i < lines.len; i++)
-                        puts(lines.v[i]);
-                sv_free(&lines);
+                if (nv > 1)
+                        qsort(vars, nv, sizeof(*vars), set_cmp_var);
+                for (size_t i = 0; i < nv; i++) {
+                        sh_sync_special_var(sh, vars[i]);
+                        set_print_var(vars[i]);
+                }
+                free(vars);
                 sv_free(&seen);
                 /* functions come after the variables, sorted by name (bash) */
                 strvec fnames;
@@ -1127,6 +1281,7 @@ int bi_set(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         case 'i':
                                 break;
                         case 'k':
+                                sh->opts.keyword = sign;
                                 break;
                         case 'p':
                                 break;
@@ -1801,13 +1956,13 @@ static void wait_warn_stopped(const job* nonnull j)
                 warnx_("wait: warning: job %d[%d] stopped", j->id, (int)j->pids[0]);
 }
 
-static void wait_bind_pid(shell* nonnull sh, const char* nullable pvar, pid_t pid)
+static int wait_bind_pid(shell* nonnull sh, const char* nullable pvar, pid_t pid)
 {
         if (!pvar)
-                return;
+                return 0;
         char buf[32];
         snprintf(buf, sizeof(buf), "%d", (int)pid);
-        assign_name_value(sh, pvar, buf);
+        return assign_name_value(sh, pvar, buf) != 0;
 }
 
 static int wait_job_all(shell* nonnull sh, job* nonnull j, int* nonnull trap_sig)
@@ -1866,10 +2021,10 @@ static int wait_n_done(shell* nonnull sh, const wait_target* nonnull ts, int n,
         if (dj) {
                 int st = dj->status;
                 pid_t pid = dj->pids[dj->npids - 1];
-                wait_bind_pid(sh, pvar, pid);
+                int wb = wait_bind_pid(sh, pvar, pid);
                 sh_coproc_reap(sh, dj);
                 sh_job_remove(sh, dj);
-                *out = wait_status_code(st);
+                *out = wb ? 1 : wait_status_code(st);
                 return 1;
         }
         if (n == 0) {
@@ -1878,9 +2033,9 @@ static int wait_n_done(shell* nonnull sh, const wait_target* nonnull ts, int n,
                                 continue;
                         pid_t pid = p->pid;
                         int st = p->status;
-                        wait_bind_pid(sh, pvar, pid);
+                        int wb = wait_bind_pid(sh, pvar, pid);
                         sh_procsub_delete(sh, pid);
-                        *out = wait_status_code(st);
+                        *out = wb ? 1 : wait_status_code(st);
                         return 1;
                 }
                 return 0;
@@ -1894,15 +2049,15 @@ static int wait_n_done(shell* nonnull sh, const wait_target* nonnull ts, int n,
                         if (!p->done)
                                 continue;
                         int st = p->status;
-                        wait_bind_pid(sh, pvar, pid);
+                        int wb = wait_bind_pid(sh, pvar, pid);
                         sh_procsub_delete(sh, pid);
-                        *out = wait_status_code(st);
+                        *out = wb ? 1 : wait_status_code(st);
                         return 1;
                 }
                 int st = 0;
                 if (sh_reaped_lookup(sh, pid, &st)) {
-                        wait_bind_pid(sh, pvar, pid);
-                        *out = wait_status_code(st);
+                        int wb = wait_bind_pid(sh, pvar, pid);
+                        *out = wb ? 1 : wait_status_code(st);
                         return 1;
                 }
         }
@@ -2060,6 +2215,8 @@ int bi_wait(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         status = wait_job_all(sh, j, &tsig);
                         if (tsig)
                                 return status;
+                        if (j->npids > 0 && wait_bind_pid(sh, pvar, j->pids[j->npids - 1]))
+                                status = 1;
                         if (j->done) {
                                 sh_coproc_reap(sh, j);
                                 sh_job_remove(sh, j);
@@ -2081,6 +2238,8 @@ int bi_wait(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         status = wait_job_all(sh, dj, &tsig);
                         if (tsig)
                                 return status;
+                        if (wait_bind_pid(sh, pvar, pid))
+                                status = 1;
                         if (dj->done) {
                                 sh_coproc_reap(sh, dj);
                                 sh_job_remove(sh, dj);
@@ -2090,7 +2249,7 @@ int bi_wait(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 int st = 0;
                 if (sh_reaped_lookup(sh, pid, &st)) {
                         /* bash repeats the status of an already-waited pid */
-                        status = wait_status_code(st);
+                        status = wait_bind_pid(sh, pvar, pid) ? 1 : wait_status_code(st);
                         continue;
                 }
                 int tsig = 0;
@@ -2105,7 +2264,7 @@ int bi_wait(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         status = 127;
                         continue;
                 }
-                status = wait_status_code(st);
+                status = wait_bind_pid(sh, pvar, pid) ? 1 : wait_status_code(st);
                 job* nullable done = job_by_pid(sh, pid);
                 if (done && done->done) {
                         sh_coproc_reap(sh, done);
@@ -2326,8 +2485,14 @@ int bi_getopts(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         if (optind > nargs + 1)
                 optind = nargs + 1;
         /* a different OPTIND binding (e.g. local OPTIND in a recursive
-         * function) also restarts parsing */
-        if (sh->getopts.assigned || optind != sh->getopts.ind_last || vind != sh->getopts.ind_var) {
+         * function) or an OPTIND assignment restarts parsing; otherwise
+         * continue from the internal index (readonly OPTIND stays stale) */
+        if (sh->getopts.ind_last > 0 && !sh->getopts.assigned &&
+            vind == sh->getopts.ind_var) {
+                optind = sh->getopts.ind_last;
+                if (optind > nargs + 1)
+                        optind = nargs + 1;
+        } else {
                 sh->getopts.pos = 1;
                 sh->getopts.ind_last = optind;
                 sh->getopts.ind_var = vind;
@@ -2402,26 +2567,26 @@ int bi_getopts(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 
         char buf[16];
         snprintf(buf, sizeof(buf), "%d", optind);
-        set_var_value(sh, "OPTIND", buf);
+        var* nullable indv = var_find(sh->scope, "OPTIND");
+        if (indv && (indv->attrs & V_READONLY)) {
+                warnx_("OPTIND: readonly variable");
+        } else {
+                set_var_value(sh, "OPTIND", buf);
+        }
         /* keep the state in sync so the next call continues */
         sh->getopts.ind_last = optind;
         sh->getopts.ind_var = var_find(sh->scope, "OPTIND");
-        if (optarg) {
-                var* nullable ov = var_find(sh->scope, "OPTARG");
-                if (ov && (ov->attrs & V_READONLY)) {
-                        warnx_("OPTARG: readonly variable");
-                } else {
-                        set_var_value(sh, "OPTARG", optarg);
-                }
-                free(optarg);
-        } else {
+        var* nullable ov = var_find(sh->scope, "OPTARG");
+        if (ov && (ov->attrs & V_READONLY)) {
+                warnx_("OPTARG: readonly variable");
+        } else if (optarg) {
+                set_var_value(sh, "OPTARG", optarg);
+        } else if (ov) {
                 /* bash unsets OPTARG rather than setting it empty */
-                var* nullable ov = var_find(sh->scope, "OPTARG");
-                if (ov) {
-                        free(ov->value);
-                        ov->value = NULL;
-                }
+                free(ov->value);
+                ov->value = NULL;
         }
+        free(optarg);
         if (!ok) {
                 /* OPTIND/OPTARG are updated even then (bash) */
                 warnx_("getopts: `%s': not a valid identifier", name);
@@ -2495,7 +2660,7 @@ static const char* nullable command_desc(shell* nonnull sh, const char* nonnull 
                 *path_out = xstrdup(hp);
                 return "hashed";
         }
-        char* nullable p = search_path(sh, name);
+        char* nullable p = search_path_readable(sh, name);
         if (p) {
                 *path_out = p;
                 return "file";
@@ -2547,16 +2712,19 @@ int bi_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         }
         int status = 0;
         if (mode) {
+                int found_any = 0;
                 for (; i < argc; i++) {
                         char* nullable path = NULL;
                         const char* nullable kind = command_desc(sh, argv[i], &path);
                         if (!kind) {
                                 if (mode == 2)
                                         warnx_("%s: not found", argv[i]);
-                                status = 1;
+                                if (mode == 2)
+                                        status = 1;
                                 free(path);
                                 continue;
                         }
+                        found_any = 1;
                         if (mode == 1) {
                                 if (!strcmp(kind, "file") || !strcmp(kind, "hashed"))
                                         puts(path);
@@ -2582,6 +2750,8 @@ int bi_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         }
                         free(path);
                 }
+                if (mode == 1)
+                        status = found_any ? 0 : 1;
         } else if (i < argc) {
                 status = sh_run_argv(sh, argc - i, argv + i, 1);
         }
@@ -2665,7 +2835,7 @@ static int type_print_all(shell* nonnull sh, const char* nonnull name, int t_mod
                 sb_puts(&b, name);
                 char* nonnull full = sb_finish(&b);
                 struct stat st;
-                if (access(full, X_OK) == 0 && stat(full, &st) == 0 &&
+                if (access(full, R_OK) == 0 && stat(full, &st) == 0 &&
                     S_ISREG(st.st_mode)) {
                         if (t_mode)
                                 printf("file\n");
@@ -2880,18 +3050,22 @@ int bi_hash(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 return status;
         }
         if (i < argc && !l_mode) {
-                /* hash the named commands */
+                /* hash the named commands; pathnames are silently ignored */
                 int status = 0;
-                for (; i < argc; i++)
+                for (; i < argc; i++) {
+                        if (strchr(argv[i], '/'))
+                                continue;
                         if (sh_hash_path(sh, argv[i])) {
                                 warnx_("hash: %s: not found", argv[i]);
                                 status = 1;
                         }
+                }
                 return status;
         }
         hashed_cmd* nullable h = sh_hash_list(sh);
         if (!h) {
-                printf("hash: hash table empty\n");
+                if (!l_mode)
+                        printf("hash: hash table empty\n");
                 return 0;
         }
         if (l_mode) {
@@ -3413,7 +3587,7 @@ static void mapfile_callback(shell* nonnull sh, const char* nonnull cb, size_t i
 int bi_mapfile(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
         int strip = 0;
-        int maxn = -1, skip = 0, origin = 0, fd = 0;
+        int maxn = -1, skip = 0, origin = 0, origin_set = 0, fd = 0;
         long quantum = 5000, line_count = 0;
         const char* nullable callback = NULL;
         char delim = '\n';
@@ -3441,7 +3615,8 @@ int bi_mapfile(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         } else if (argi + 1 < argc) {
                                 val = argv[++argi];
                         } else {
-                                val = "";
+                                warnx_("mapfile: -%c: option requires an argument", opt);
+                                return 2;
                         }
                         switch (opt) {
                         case 'n':
@@ -3466,6 +3641,7 @@ int bi_mapfile(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                         return 1;
                                 }
                                 origin = (int)ov;
+                                origin_set = 1;
                                 break;
                         }
                         case 'u': {
@@ -3508,6 +3684,10 @@ int bi_mapfile(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 arrname = argv[argi];
         if (!arrname)
                 arrname = "MAPFILE";
+        if (!sh_is_valid_name(arrname)) {
+                warnx_("mapfile: `%s': not a valid identifier", arrname);
+                return 1;
+        }
         if (maxn == 0)
                 maxn = -1; /* bash: -n 0 copies all lines */
         if (sh_var_noassign(sh, arrname))
@@ -3524,8 +3704,8 @@ int bi_mapfile(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         v = var_set(sh->scope, arrname);
         v->attrs |= V_ARRAY;
         v->assigned = 1;
-        if (origin == 0) {
-                /* bash replaces the array contents */
+        if (!origin_set) {
+                /* bash replaces the array contents only without explicit -O */
                 var_array_clear(v);
         }
 
@@ -3546,7 +3726,10 @@ int bi_mapfile(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                         if (callback && (++line_count % quantum) == 0)
                                                 mapfile_callback(sh, callback,
                                                                  (size_t)(origin + count), s);
-                                        var_array_set(v, (size_t)(origin + count), s);
+                                        int app = 0;
+                                        char* nonnull cv = sh_convert_value(sh, v, s, &app);
+                                        var_array_set(v, (size_t)(origin + count), cv);
+                                        free(cv);
                                         count++;
                                 }
                                 free(s);
@@ -3566,7 +3749,10 @@ int bi_mapfile(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         }
                         if (callback && (++line_count % quantum) == 0)
                                 mapfile_callback(sh, callback, (size_t)(origin + count), s);
-                        var_array_set(v, (size_t)(origin + count), s);
+                        int app = 0;
+                        char* nonnull cv = sh_convert_value(sh, v, s, &app);
+                        var_array_set(v, (size_t)(origin + count), cv);
+                        free(cv);
                         count++;
                         free(s);
                         if (maxn >= 0 && count >= maxn)
@@ -3682,14 +3868,19 @@ int bi_source(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         int i = 1;
         if (i < argc && !strcmp(argv[i], "--")) {
                 i++;
-        } else if (i < argc && !strcmp(argv[i], "-p")) {
-                if (i + 1 >= argc) {
-                        warnx_("source: -p: option requires an argument");
-                        warnx_("source: usage: source [-p path] filename [arguments]");
-                        return 2;
+        } else if (i < argc && argv[i][0] == '-' && argv[i][1] == 'p') {
+                if (argv[i][2]) {
+                        search = argv[i] + 2;
+                        i++;
+                } else {
+                        if (i + 1 >= argc) {
+                                warnx_("source: -p: option requires an argument");
+                                warnx_("source: usage: source [-p path] filename [arguments]");
+                                return 2;
+                        }
+                        search = argv[i + 1];
+                        i += 2;
                 }
-                search = argv[i + 1];
-                i += 2;
         }
         if (i >= argc) {
                 warnx_("%s: filename argument required", argv[0]);

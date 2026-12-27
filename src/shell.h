@@ -93,7 +93,7 @@ static inline void job_free(job* nullable j)
 typedef struct sh_opt_save {
         int depth;
         int errexit, errtrace, nounset, xtrace, verbose, noglob, noexec;
-        int allexport, monitor, notify, noclobber, physical, pipefail, onecmd, posix;
+        int allexport, monitor, notify, noclobber, physical, pipefail, onecmd, posix, keyword;
         struct sh_opt_save* nullable next;
 } sh_opt_save;
 
@@ -105,7 +105,7 @@ typedef struct shell_options {
         int hashall;
         int noexec, allexport, posix, monitor, notify;
         int onecmd, noclobber, physical, errtrace, functrace;
-        int pipefail;
+        int pipefail, keyword;
         sh_opt_save* nullable saves; /* undo log for `local -' */
 } shell_options;
 
@@ -365,6 +365,7 @@ typedef struct shell {
         extra_opt* nullable extra_opts; /* state-only options of both namespaces */
 
         unsigned int rand_state;
+        int last_random;
         time_t start_time;
 
         /* hooks into exec.c (avoid header cycles) */

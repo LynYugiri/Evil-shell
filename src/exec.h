@@ -26,6 +26,11 @@ int sh_run_builtin_argv(shell* nonnull sh, int argc, char* nullable* nonnull arg
 int sh_source(shell* nonnull sh, const char* nonnull path, int argc,
               char* nullable* nullable argv);
 void sh_run_exit_trap(shell* nonnull sh);
+/* refresh a dynamic special variable's display value (RANDOM, SECONDS) */
+void sh_sync_special_var(shell* nonnull sh, var* nonnull v);
+/* bash-compatible RANDOM generator (Park-Miller + xor fold) */
+int sh_random_next(shell* nonnull sh);
+void sh_random_seed(shell* nonnull sh, intmax_t seed);
 /* convert a value for storage in a variable (integer, case attrs) */
 char* nonnull sh_convert_value(shell* nonnull sh, var* nonnull v, const char* nonnull val,
                                int* nonnull append);

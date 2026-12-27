@@ -205,6 +205,12 @@ static int option_test(shell* nonnull sh, const char* nonnull name)
 int shell_unary_special(shell* nonnull sh, const char* nonnull op, const char* nonnull arg, int* nullable error)
 {
         if (!strcmp(op, "-v")) {
+                if (arg[0] && strspn(arg, "0123456789") == strlen(arg)) {
+                        if (!strcmp(arg, "0"))
+                                return 1;
+                        long n = strtol(arg, NULL, 10);
+                        return n > 0 && n <= sh->cf.argc;
+                }
                 const char* nullable br = strchr(arg, '[');
                 if (br) {
                         char* nonnull name = xstrndup(arg, (size_t)(br - arg));

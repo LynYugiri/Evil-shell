@@ -83,15 +83,7 @@ static int is_ifs(const char* nonnull ifs, char c)
 
 static int set_var_str(shell* nonnull sh, const char* nonnull name, const char* nonnull val)
 {
-        var* nullable v = var_find(sh->scope, name);
-        if (v && (v->attrs & V_READONLY)) {
-                warnx_("%s: readonly variable", name);
-                return 1;
-        }
-        if (sh_var_noassign(sh, name))
-                return 1;
-        assign_name_value(sh, name, val);
-        return 0;
+        return assign_name_value(sh, name, val) ? 1 : 0;
 }
 
 static void clear_var_array(var* nonnull v)
@@ -157,7 +149,10 @@ static int assign_fields(shell* nonnull sh, char* nonnull line, int nnames, char
                                 p++;
                         char save = *p;
                         *p = 0;
-                        var_array_set(arr, idx++, start);
+                        int app = 0;
+                        char* nonnull cv = sh_convert_value(sh, arr, start, &app);
+                        var_array_set(arr, idx++, cv);
+                        free(cv);
                         *p = save;
                         if (!*p)
                                 break;
@@ -233,6 +228,13 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 const char* nonnull o = argv[argi] + 1;
                 while (*o) {
                         char flag = *o++;
+                        if ((flag == 'p' || flag == 'a' || flag == 'd' || flag == 'n' ||
+                             flag == 'N' || flag == 't' || flag == 'u' || flag == 'i') &&
+                            !*o && argi + 1 >= argc) {
+                                warnx_("read: -%c: option requires an argument", flag);
+                                bad = 2;
+                                break;
+                        }
                         switch (flag) {
                         case 'r':
                                 raw = 1;
@@ -334,14 +336,18 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                         argi++;
                                 break;
                         default:
+                                warnx_("read: -%c: invalid option", flag);
+                                bad = 2;
                                 break;
                         }
+                        if (bad)
+                                break;
                 }
                 argi++;
         }
 
         if (bad)
-                return 1;
+                return bad;
         for (int i = argi; i < argc; i++) {
                 const char* nonnull s = argv[i];
                 int ok = s[0] == '_' || isalpha((unsigned char)s[0]);
@@ -353,16 +359,9 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         return 1;
                 }
         }
-        if (arrayname) {
-                const char* nonnull s = arrayname;
-                int ok = s[0] == '_' || isalpha((unsigned char)s[0]);
-                for (s++; ok && *s && *s != '['; s++)
-                        if (!(*s == '_' || isalnum((unsigned char)*s)))
-                                ok = 0;
-                if (!ok) {
-                        warnx_("read: `%s': not a valid identifier", arrayname);
-                        return 1;
-                }
+        if (arrayname && !sh_is_valid_name(arrayname)) {
+                warnx_("read: `%s': not a valid identifier", arrayname);
+                return 1;
         }
         if (timeout_ms < 0) {
                 const char* nullable tm = var_get_str(sh->scope, "TMOUT");

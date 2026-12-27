@@ -2653,6 +2653,21 @@ static const char* nullable word_assignment_eq_n(const char* nonnull s, size_t n
         if (i < n && s[i] == '[') {
                 int depth = 0;
                 while (i < n) {
+                        if (s[i] == '\\' && i + 1 < n) {
+                                i += 2;
+                                continue;
+                        }
+                        if (s[i] == '\'' || s[i] == '"') {
+                                char q = s[i++];
+                                while (i < n && s[i] != q) {
+                                        if (q == '"' && s[i] == '\\' && i + 1 < n)
+                                                i++;
+                                        i++;
+                                }
+                                if (i < n)
+                                        i++;
+                                continue;
+                        }
                         if (s[i] == '[') {
                                 depth++;
                         } else if (s[i] == ']') {

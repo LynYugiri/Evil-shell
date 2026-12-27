@@ -68,6 +68,7 @@ typedef struct var_scope {
         size_t nbuckets;
         size_t count;
         struct var_scope* nullable parent;
+        int temporary; /* command-local scope for prefix assignments */
         /* one-entry lookup cache (invalidated on removal) */
         var* nullable cache;
         unsigned long cache_hash;
@@ -90,6 +91,10 @@ var* nullable var_find_local_raw(var_scope* nullable s, const char* nonnull name
 var* nullable var_resolve(var_scope* nullable s, const char* nonnull name,
                           const char* nullable sub, char* nullable* nullable sub_out,
                           int* nullable conflict);
+var* nullable var_resolve_ex(var_scope* nullable s, const char* nonnull name,
+                             const char* nullable sub, char* nullable* nullable sub_out,
+                             char* nullable* nullable name_out, int* nullable conflict,
+                             int* nullable circular);
 /* the final target of a nameref chain, formatted as written (name[sub]) */
 char* nonnull var_nameref_target(var_scope* nonnull s, const char* nonnull name);
 var* nonnull var_create(var_scope* nonnull s, const char* nonnull name);

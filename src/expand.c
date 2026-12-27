@@ -460,7 +460,9 @@ static char* nonnull option_string(shell* nonnull sh)
                 sb_putc(&b, 'h');
         if (sh->sess.interactive)
                 sb_putc(&b, 'i');
-        /* k, p, r, H are not tracked */
+        if (sh->opts.keyword)
+                sb_putc(&b, 'k');
+        /* p, r, H are not tracked */
         if (sh->opts.monitor)
                 sb_putc(&b, 'm');
         if (sh->opts.noexec)
@@ -707,8 +709,7 @@ static pval get_named(shell* nonnull sh, const char* nonnull name, const char* n
                 }
                 /* RANDOM and SECONDS stay dynamic even when assigned */
                 if (!strcmp(name, "RANDOM")) {
-                        sh->rand_state = sh->rand_state * 1103515245u + 12345u;
-                        itoa_buf(ibuf, (sh->rand_state >> 16) & 0x7fff);
+                        itoa_buf(ibuf, sh_random_next(sh));
                         pval_push(&r, ibuf);
                         return r;
                 }
@@ -3439,57 +3440,149 @@ int expand_text_needs_pass(const char* nonnull text)
         return 0;
 }
 
-void assign_name_value(shell* nonnull sh, const char* nonnull nref, const char* nonnull value)
+int sh_is_valid_name(const char* nullable s)
+{
+        if (!s || !(*s == '_' || isalpha((unsigned char)*s)))
+                return 0;
+        for (s++; *s; s++)
+                if (!(*s == '_' || isalnum((unsigned char)*s)))
+                        return 0;
+        return 1;
+}
+
+int sh_eval_subscript(shell* nonnull sh, const char* nullable sub, intmax_t* nonnull out)
+{
+        if (!sub || !*sub)
+                return 2;
+        if (strchr(sub, '\''))
+                return 1; /* quotes stay literal in arithmetic (bash) */
+        char* nonnull se = expand_to_string(sh, sub);
+        if (!*se) {
+                free(se);
+                return 2;
+        }
+        int err = 0;
+        intmax_t idx = arith_eval(sh, se, &err);
+        free(se);
+        if (err)
+                return 1;
+        *out = idx;
+        return 0;
+}
+
+int assign_name_value(shell* nonnull sh, const char* nonnull nref, const char* nonnull value)
 {
         char* nonnull name = xstrdup(nref);
         char* nullable sub = NULL;
         char* nullable br = strchr(name, '[');
         if (br) {
                 char* nullable rb = strrchr(br, ']');
-                if (rb) {
-                        *rb = 0;
-                        sub = br + 1;
-                        *br = 0;
+                if (!rb || rb[1]) {
+                        warnx_("`%s': not a valid identifier", nref);
+                        free(name);
+                        return 1;
                 }
+                *rb = 0;
+                sub = br + 1;
+                *br = 0;
+        }
+        if (!sh_is_valid_name(name)) {
+                warnx_("`%s': not a valid identifier", nref);
+                free(name);
+                return 1;
         }
         if (sh_var_noassign(sh, name)) {
                 free(name);
-                return;
+                return 1;
         }
         char* nullable rsub = NULL;
+        char* nullable final_name = NULL;
         int ref_conflict = 0;
-        var* nullable v = var_resolve(sh->scope, name, sub, &rsub, &ref_conflict);
+        int circular = 0;
+        var* nullable v = var_resolve_ex(sh->scope, name, sub, &rsub, &final_name,
+                                         &ref_conflict, &circular);
+        if (circular) {
+                warnx_("warning: %s: circular name reference", name);
+                free(final_name);
+                free(rsub);
+                free(name);
+                return 1;
+        }
+        if (!v && ref_conflict) {
+                warnx_("`%s': not a valid identifier", nref);
+                free(final_name);
+                free(rsub);
+                free(name);
+                return 1;
+        }
         const char* nullable eff = rsub ? rsub : sub;
+        const char* nullable target = final_name ? final_name : name;
+        if (sh_var_noassign(sh, target)) {
+                free(final_name);
+                free(rsub);
+                free(name);
+                return 1;
+        }
         if (!v) {
-                if (ref_conflict)
-                        sh_error(sh, 1, "%s: not a valid identifier", name);
-                v = var_set(sh->scope, name);
+                /* unresolved nameref or a fresh variable */
+                v = var_resolve(sh->scope, target, eff, NULL, NULL);
+                if (!v)
+                        v = var_set(sh->scope, target);
+        }
+        if (v->attrs & V_READONLY) {
+                warnx_("%s: readonly variable", v->name);
+                free(final_name);
+                free(rsub);
+                free(name);
+                return 1;
         }
         int append = 0;
         char* nonnull val = sh_convert_value(sh, v, value, &append);
+        int ret = 0;
         if (eff) {
                 if (v->attrs & V_ASSOC) {
                         char* nonnull key = expand_to_string(sh, eff);
-                        sh_element_set(sh, v, 1, key, 0, append, val);
-                        free(key);
+                        if (!*key) {
+                                warnx_("`%s': bad array subscript", nref);
+                                free(key);
+                                ret = 1;
+                        } else {
+                                sh_element_set(sh, v, 1, key, 0, append, val);
+                                free(key);
+                        }
                 } else {
-                        int err = 0;
-                        char* nonnull se = expand_to_string(sh, eff);
-                        intmax_t idx = arith_eval(sh, se, &err);
-                        if (err)
-                                sh_arith_error(sh, "%s: %s", se,
-                                               err == 2 ? "division by 0" : "arithmetic syntax error");
-                        free(se);
-                        if (idx < 0)
-                                idx += var_array_max(v) + 1;
-                        if (idx < 0)
-                                idx = 0;
-                        sh_element_set(sh, v, 1, NULL, idx, append, val);
+                        intmax_t idx = 0;
+                        int er = sh_eval_subscript(sh, eff, &idx);
+                        if (er == 2) {
+                                warnx_("`%s': bad array subscript", nref);
+                                ret = 1;
+                        } else if (er == 1) {
+                                free(val);
+                                free(final_name);
+                                free(rsub);
+                                free(name);
+                                sh_arith_error(sh, "%s: arithmetic syntax error: operand expected", eff);
+                        } else {
+                                if (idx < 0) {
+                                        intmax_t max = (v->attrs & (V_ARRAY | V_ASSOC))
+                                                           ? var_array_max(v)
+                                                           : 0;
+                                        idx += max + 1;
+                                }
+                                if (idx < 0) {
+                                        warnx_("%s[%s]: bad array subscript", v->name, eff);
+                                        ret = 1;
+                                } else {
+                                        sh_element_set(sh, v, 1, NULL, idx, append, val);
+                                }
+                        }
                 }
         } else {
                 sh_element_set(sh, v, 0, NULL, 0, append, val);
         }
         free(val);
+        free(final_name);
         free(rsub);
         free(name);
+        return ret;
 }

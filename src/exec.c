@@ -144,6 +144,46 @@ void sh_arith_error(shell* nonnull sh, const char* nonnull fmt, ...)
         sh_throw(sh, EXN_ARITH, 1, 0);
 }
 
+int sh_random_next(shell* nonnull sh)
+{
+        unsigned int ret = sh->rand_state;
+        if (!ret)
+                ret = 123459876u;
+        int32_t h = (int32_t)(ret / 127773u);
+        int32_t l = (int32_t)(ret % 127773u);
+        int32_t t = 16807 * l - 2836 * h;
+        ret = (unsigned int)(t < 0 ? t + 0x7fffffff : t);
+        sh->rand_state = ret;
+        unsigned int rv = ((ret >> 16) ^ (ret & 0xffffu)) & 0x7fffu;
+        if ((int)rv == sh->last_random)
+                return sh_random_next(sh);
+        sh->last_random = (int)rv;
+        return (int)rv;
+}
+
+void sh_random_seed(shell* nonnull sh, intmax_t seed)
+{
+        sh->rand_state = (unsigned int)seed;
+        sh->last_random = 0;
+}
+
+void sh_sync_special_var(shell* nonnull sh, var* nonnull v)
+{
+        char buf[32];
+        const char* nonnull src = NULL;
+        if (!strcmp(v->name, "RANDOM")) {
+                snprintf(buf, sizeof(buf), "%d", sh_random_next(sh));
+                src = buf;
+        } else if (!strcmp(v->name, "SECONDS")) {
+                snprintf(buf, sizeof(buf), "%jd", (intmax_t)(time(NULL) - sh->start_time));
+                src = buf;
+        }
+        if (src) {
+                free(v->value);
+                v->value = xstrdup(src);
+        }
+}
+
 /* ================= helpers ================= */
 
 static int status_from_wait(int wstatus)
@@ -1303,6 +1343,7 @@ void sh_save_options(shell* nonnull sh)
         s->pipefail = sh->opts.pipefail;
         s->onecmd = sh->opts.onecmd;
         s->posix = sh->opts.posix;
+        s->keyword = sh->opts.keyword;
         s->next = sh->opts.saves;
         sh->opts.saves = s;
 }
@@ -1327,6 +1368,7 @@ void sh_restore_options(shell* nonnull sh)
                 sh->opts.pipefail = s->pipefail;
                 sh->opts.onecmd = s->onecmd;
                 sh->opts.posix = s->posix;
+                sh->opts.keyword = s->keyword;
                 free(s);
         }
 }
@@ -1817,7 +1859,10 @@ static int apply_redirects(shell* nonnull sh, redirect* nullable r, redir_save* 
                                         return -1;
                                 char nbuf[16];
                                 snprintf(nbuf, sizeof(nbuf), "%d", nfd);
-                                assign_name_value(sh, r->fd_var, nbuf);
+                                if (assign_name_value(sh, r->fd_var, nbuf) != 0) {
+                                        close(nfd);
+                                        return -1;
+                                }
                                 continue;
                         }
                         if (redirect_to(sh, sv, fd, target) < 0) {
@@ -1856,7 +1901,11 @@ static int apply_redirects(shell* nonnull sh, redirect* nullable r, redir_save* 
                                         }
                                         char nbuf[16];
                                         snprintf(nbuf, sizeof(nbuf), "%d", nfd);
-                                        assign_name_value(sh, r->fd_var, nbuf);
+                                        if (assign_name_value(sh, r->fd_var, nbuf) != 0) {
+                                                close(nfd);
+                                                free(name);
+                                                return -1;
+                                        }
                                 } else if (redirect_to(sh, sv, from, target) < 0) {
                                         warnx_("%d: bad file descriptor", from);
                                         free(name);
@@ -1954,6 +2003,8 @@ typedef struct array_item {
         /* the command itself may make the variable readonly before this
          * item is applied (`declare -r a=(...)`): allow that one write */
         int allow_ro;
+        /* array/assoc attr requested by a readonly compound assignment */
+        int attr_hint;
         struct array_item* nullable next;
 } array_item;
 
@@ -1976,6 +2027,21 @@ static const char* nullable assignment_eq(const char* nonnull s)
         if (*s == '[') {
                 int depth = 0;
                 while (*s) {
+                        if (*s == '\\' && s[1]) {
+                                s += 2;
+                                continue;
+                        }
+                        if (*s == '\'' || *s == '"') {
+                                char q = *s++;
+                                while (*s && *s != q) {
+                                        if (q == '"' && *s == '\\' && s[1])
+                                                s++;
+                                        s++;
+                                }
+                                if (*s)
+                                        s++;
+                                continue;
+                        }
                         if (*s == '[')
                                 depth++;
                         else if (*s == ']') {
@@ -2053,7 +2119,8 @@ static char* nonnull str_concat(const char* nullable a, const char* nullable b)
 char* nonnull sh_convert_value(shell* nonnull sh, var* nonnull v, const char* nonnull val, int* nonnull append)
 {
         char* nonnull out;
-        if ((v->attrs & V_INTEGER) && *append && !(v->attrs & (V_ARRAY | V_ASSOC))) {
+        if ((v->attrs & V_INTEGER) && *append && !(v->attrs & (V_ARRAY | V_ASSOC)) &&
+            strcmp(v->name, "SECONDS") != 0) {
                 /* integer += is arithmetic: old + (expr) */
                 strbuf eb;
                 sb_init(&eb);
@@ -2087,8 +2154,12 @@ char* nonnull sh_convert_value(shell* nonnull sh, var* nonnull v, const char* no
                 for (char* nonnull p = out; *p; p++)
                         *p = (char)tolower((unsigned char)*p);
         }
-        if ((v->attrs & V_CAPCASE) && out[0])
-                out[0] = (char)toupper((unsigned char)out[0]);
+        if (v->attrs & V_CAPCASE) {
+                for (char* nonnull p = out; *p; p++)
+                        *p = (char)tolower((unsigned char)*p);
+                if (out[0] && (!*append || !v->value || !*v->value))
+                        out[0] = (char)toupper((unsigned char)out[0]);
+        }
         return out;
 }
 
@@ -2181,11 +2252,11 @@ int sh_var_noassign(const shell* nonnull sh, const char* nonnull name)
         return 1;
 }
 
-static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* nullable scope)
+static int apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* nullable scope)
 {
         if (sh_restricted_name(sh, ai->name)) {
                 warnx_("%s: readonly variable", ai->name);
-                return;
+                return 1;
         }
         if (!strcmp(ai->name, "BASHOPTS") || !strcmp(ai->name, "SHELLOPTS") ||
             !strcmp(ai->name, "UID") || !strcmp(ai->name, "EUID") ||
@@ -2193,8 +2264,17 @@ static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* 
                 /* dynamic and readonly (bash) */
                 warnx_("%s: readonly variable", ai->name);
                 if (scope)
-                        return;
+                        return 1;
                 sh_throw(sh, EXN_ABORT, 1, 0);
+        }
+        if (scope && ai->sub) {
+                strbuf nb;
+                sb_init(&nb);
+                sb_printf(&nb, "%s[%s]", ai->name, ai->sub);
+                char* nonnull full = sb_finish(&nb);
+                warnx_("`%s': not a valid identifier", full);
+                free(full);
+                return 0;
         }
         /* bash's OPTIND hook: any assignment restarts getopts */
         if (!strcmp(ai->name, "OPTIND"))
@@ -2203,40 +2283,112 @@ static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* 
          * are already visible (bash expands and assigns left to right) */
         assign_item_materialize(sh, ai);
         char* nullable rsub = NULL;
+        char* nullable final_name = NULL;
         const char* nullable eff_sub = ai->sub;
         var* nullable v = NULL;
+        var* nullable via_parent = NULL;
         int via_ref = 0;
         int ref_conflict = 0;
+        int circular = 0;
         int temp_new = 0;
         var* nullable raw = var_find_raw(sh->scope, ai->name);
         if (raw && (raw->attrs & V_NAMEREF)) {
                 via_ref = 1;
-                v = var_resolve(sh->scope, ai->name, ai->sub, &rsub, &ref_conflict);
+                var* nullable target = var_resolve_ex(sh->scope, ai->name, ai->sub,
+                                                      &rsub, &final_name, &ref_conflict,
+                                                      &circular);
+                if (circular) {
+                        warnx_("warning: %s: circular name reference", ai->name);
+                        free(final_name);
+                        free(rsub);
+                        return 1;
+                }
+                if (!target && ref_conflict) {
+                        warnx_("`%s': not a valid identifier", ai->name);
+                        free(final_name);
+                        free(rsub);
+                        return 1;
+                }
                 if (rsub)
                         eff_sub = rsub;
+                if (scope) {
+                        /* temporary assignment through a nameref shadows the
+                         * target name inside the command scope */
+                        const char* nullable tname = final_name ? final_name : ai->name;
+                        if (sh_var_noassign(sh, tname)) {
+                                free(final_name);
+                                free(rsub);
+                                return 0;
+                        }
+                        if (target && (target->attrs & V_READONLY)) {
+                                warnx_("%s: readonly variable", target->name);
+                                free(final_name);
+                                free(rsub);
+                                return 0;
+                        }
+                        v = var_find_local(scope, tname);
+                        if (!v) {
+                                via_parent = target;
+                                v = var_create(scope, tname);
+                                temp_new = 1;
+                                if (ai->append && via_parent) {
+                                        if (via_parent->attrs & V_ARRAY) {
+                                                char* nullable ov = var_array_get(via_parent, 0);
+                                                if (ov)
+                                                        v->value = xstrdup(ov);
+                                        } else if (!(via_parent->attrs & V_ASSOC) && via_parent->value) {
+                                                v->value = xstrdup(via_parent->value);
+                                        }
+                                        v->attrs |= via_parent->attrs &
+                                                    (V_INTEGER | V_UPPER | V_LOWER | V_CAPCASE);
+                                }
+                        }
+                        v->attrs |= V_EXPORT;
+                } else {
+                        v = target;
+                }
         } else {
                 v = scope ? var_find_local(scope, ai->name) : var_find(sh->scope, ai->name);
+                if (scope && !v)
+                        via_parent = raw;
+        }
+        if (!strcmp(ai->name, "DIRSTACK")) {
+                if (scope || !eff_sub) {
+                        free(final_name);
+                        free(rsub);
+                        return 0;
+                }
+                intmax_t didx = 0;
+                int der = sh_eval_subscript(sh, eff_sub, &didx);
+                if (der == 0 && didx == 0) {
+                        free(final_name);
+                        free(rsub);
+                        return 0;
+                }
         }
         if ((v && (v->attrs & V_READONLY)) ||
             (scope && !v && raw && (raw->attrs & V_READONLY))) {
                 warnx_("%s: readonly variable", ai->name);
+                free(final_name);
                 free(rsub);
                 /* a temporary assignment is skipped, the command still runs */
                 if (scope)
-                        return;
+                        return 0;
                 /* an assignment error discards the current input unit;
                  * file-like input resumes at the next command (bash) */
                 sh_throw(sh, EXN_ABORT, 1, 0);
         }
-        if (sh_var_noassign(sh, ai->name)) {
+        if (sh_var_noassign(sh, ai->name) ||
+            (final_name && sh_var_noassign(sh, final_name))) {
+                free(final_name);
                 free(rsub);
-                return;
+                return 0;
         }
         if (via_ref) {
                 if (!v) {
                         if (ref_conflict)
                                 sh_error(sh, 1, "%s: not a valid identifier", ai->name);
-                        v = var_set(sh->scope, ai->name);
+                        v = var_set(sh->scope, final_name ? final_name : ai->name);
                 }
                 if (scope)
                         v->attrs |= V_EXPORT;
@@ -2244,17 +2396,17 @@ static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* 
                 if (!v) {
                         v = var_create(scope, ai->name);
                         temp_new = 1;
-                        if (ai->append && raw) {
+                        if (ai->append && via_parent) {
                                 /* bash builds a temporary scalar from the old
                                  * value and conversion attrs, then keeps only x */
-                                if (raw->attrs & V_ARRAY) {
-                                        char* nullable ov = var_array_get(raw, 0);
+                                if (via_parent->attrs & V_ARRAY) {
+                                        char* nullable ov = var_array_get(via_parent, 0);
                                         if (ov)
                                                 v->value = xstrdup(ov);
-                                } else if (!(raw->attrs & V_ASSOC) && raw->value) {
-                                        v->value = xstrdup(raw->value);
+                                } else if (!(via_parent->attrs & V_ASSOC) && via_parent->value) {
+                                        v->value = xstrdup(via_parent->value);
                                 }
-                                v->attrs |= raw->attrs &
+                                v->attrs |= via_parent->attrs &
                                             (V_INTEGER | V_UPPER | V_LOWER | V_CAPCASE);
                         }
                 }
@@ -2268,51 +2420,89 @@ static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* 
         if (temp_new)
                 v->attrs &= ~(V_INTEGER | V_UPPER | V_LOWER | V_CAPCASE);
 
+        int ret = 0;
         if (eff_sub) {
                 if (v->attrs & V_ASSOC) {
                         char* nonnull key = expand_to_string(sh, eff_sub);
-                        sh_element_set(sh, v, 1, key, 0, append, val);
+                        if (!*key) {
+                                warnx_("%s[%s]: bad array subscript", ai->name, eff_sub);
+                                ret = 1;
+                        } else {
+                                sh_element_set(sh, v, 1, key, 0, append, val);
+                        }
                         free(key);
                 } else {
-                        int err = 0;
-                        char* nonnull subexp = expand_to_string(sh, eff_sub);
-                        intmax_t idx = arith_eval(sh, subexp, &err);
-                        if (err) {
-                                warnx_("bad array subscript: %s", subexp);
-                                free(subexp);
+                        intmax_t idx = 0;
+                        int er = sh_eval_subscript(sh, eff_sub, &idx);
+                        if (er == 2) {
+                                warnx_("%s[]: bad array subscript", ai->name);
+                                ret = 1;
+                        } else if (er == 1) {
+                                char* nonnull subtext = xstrdup(eff_sub);
                                 free(val);
+                                free(final_name);
                                 free(rsub);
-                                sh_throw(sh, EXN_ABORT, 1, 0);
+                                sh_arith_error(sh, "%s: arithmetic syntax error: operand expected", subtext);
+                        } else {
+                                if (idx < 0) {
+                                        intmax_t max = (v->attrs & (V_ARRAY | V_ASSOC))
+                                                           ? var_array_max(v)
+                                                           : 0;
+                                        idx += max + 1;
+                                }
+                                if (idx < 0) {
+                                        warnx_("%s[%s]: bad array subscript", ai->name, eff_sub);
+                                        ret = 1;
+                                } else {
+                                        sh_element_set(sh, v, 1, NULL, idx, append, val);
+                                }
                         }
-                        free(subexp);
-                        if (idx < 0)
-                                idx += var_array_max(v) + 1;
-                        if (idx < 0) {
-                                warnx_("%s: bad array subscript", ai->name);
-                                free(val);
-                                free(rsub);
-                                sh_throw(sh, EXN_ABORT, 1, 0);
-                        }
-                        sh_element_set(sh, v, 1, NULL, idx, append, val);
                 }
         } else {
                 sh_element_set(sh, v, 0, NULL, 0, append, val);
         }
-        if (sh->opts.allexport && v)
-                v->attrs |= V_EXPORT; /* set -a */
-        if (!strcmp(ai->name, "RANDOM"))
-                sh->rand_state = (unsigned)strtoul(val, NULL, 10) * 2654435761u + 1;
-        if (!strcmp(ai->name, "SECONDS"))
-                sh->start_time = time(NULL) - (time_t)strtoll(val, NULL, 10);
-        if (!strcmp(ai->name, "DIRSTACK"))
-                sh_dirstack_from_array(sh);
-        if (!strcmp(ai->name, "BASH_ARGV0")) {
-                /* assigning it changes $0 (bash) */
-                free(sh->cf.argv0);
-                sh->cf.argv0 = xstrdup(val);
+        if (!ret) {
+                if (sh->opts.allexport && v)
+                        v->attrs |= V_EXPORT; /* set -a */
+                if (!strcmp(ai->name, "RANDOM"))
+                        sh_random_seed(sh, strtoll(v->value ? v->value : "", NULL, 10));
+                if (!strcmp(ai->name, "SECONDS"))
+                        sh->start_time = time(NULL) - (time_t)strtoll(v->value ? v->value : "", NULL, 10);
+                if (!strcmp(ai->name, "DIRSTACK"))
+                        sh_dirstack_from_array(sh);
+                if (!strcmp(ai->name, "BASH_ARGV0")) {
+                        /* assigning it changes $0 (bash) */
+                        free(sh->cf.argv0);
+                        sh->cf.argv0 = xstrdup(v->value ? v->value : "");
+                }
         }
         free(val);
+        free(final_name);
         free(rsub);
+        return ret;
+}
+
+static const char* nullable array_elem_split(const char* nonnull s,
+                                             const char* nullable* nonnull key_end,
+                                             int* nonnull eappend)
+{
+        if (s[0] != '[')
+                return NULL;
+        for (const char* nonnull p = s + 1; *p; p++) {
+                if (*p != ']')
+                        continue;
+                if (p[1] == '=') {
+                        *key_end = p;
+                        *eappend = 0;
+                        return p + 2; /* points at value */
+                }
+                if (p[1] == '+' && p[2] == '=') {
+                        *key_end = p;
+                        *eappend = 1;
+                        return p + 3; /* points at value */
+                }
+        }
+        return NULL;
 }
 
 static void expand_array_values(shell* nonnull sh, word_list* nullable values,
@@ -2321,7 +2511,10 @@ static void expand_array_values(shell* nonnull sh, word_list* nullable values,
         sv_init(vals);
         for (word_list* nullable w = values; w; w = w->next) {
                 const char* nonnull raw = w->w->text;
-                int assign_form = raw[0] == '[' && strstr(raw, "]=") != NULL;
+                const char* nullable ke = NULL;
+                int eapp = 0;
+                int assign_form = raw[0] == '[' &&
+                                   array_elem_split(raw, &ke, &eapp) != NULL;
                 if (assign_form) {
                         /* [key]=value elements expand as assignment words:
                          * no field splitting, no pathname expansion */
@@ -2331,6 +2524,12 @@ static void expand_array_values(shell* nonnull sh, word_list* nullable values,
                         expand_word_ir(sh, w->w, XF_SPLIT | XF_GLOB | XF_TILDE, vals);
                 }
         }
+}
+
+static char* nonnull convert_array_value(shell* nonnull sh, var* nonnull v,
+                                         const char* nonnull value, int* nonnull append)
+{
+        return sh_convert_value(sh, v, value, append);
 }
 
 static int apply_expanded_array_values(shell* nonnull sh, var* nonnull v,
@@ -2364,8 +2563,10 @@ static int apply_expanded_array_values(shell* nonnull sh, var* nonnull v,
         if (v->attrs & V_ASSOC) {
                 int any_explicit = 0;
                 for (size_t i = 0; i < vals->len; i++) {
-                        const char* nullable s = vals->v[i];
-                        if (s[0] == '[' && strstr(s, "]=")) {
+                        const char* nonnull s = vals->v[i];
+                        const char* nullable ke = NULL;
+                        int eapp = 0;
+                        if (array_elem_split(s, &ke, &eapp)) {
                                 any_explicit = 1;
                                 break;
                         }
@@ -2373,43 +2574,69 @@ static int apply_expanded_array_values(shell* nonnull sh, var* nonnull v,
                 if (!any_explicit) {
                         /* bare key/value pairs: a=(k1 v1 k2 v2) */
                         for (size_t i = 0; i < vals->len; i += 2) {
-                                const char* nullable key = vals->v[i];
-                                const char* nullable value = (i + 1 < vals->len) ? vals->v[i + 1] : "";
-                                var_assoc_set(v, key, value);
+                                const char* nonnull key = vals->v[i];
+                                const char* nonnull value = (i + 1 < vals->len) ? vals->v[i + 1] : "";
+                                int eapp = 0;
+                                char* nonnull cv = convert_array_value(sh, v, value, &eapp);
+                                var_assoc_set(v, key, cv);
+                                free(cv);
                         }
                 } else {
                         for (size_t i = 0; i < vals->len; i++) {
-                                const char* nullable s = vals->v[i];
-                                const char* nullable rb = s[0] == '[' ? strstr(s, "]=") : NULL;
-                                if (!rb) {
+                                const char* nonnull s = vals->v[i];
+                                const char* nullable ke = NULL;
+                                int eapp = 0;
+                                const char* nullable eq = array_elem_split(s, &ke, &eapp);
+                                if (!eq) {
                                         warnx_("must use subscript when assigning associative array");
                                         sh_throw(sh, EXN_ABORT, 1, 0);
                                 }
-                                char* nonnull key = xstrndup(s + 1, (size_t)(rb - s - 1));
-                                var_assoc_set(v, key, rb + 2);
+                                char* nonnull key = xstrndup(s + 1, (size_t)(ke - s - 1));
+                                if (!*key) {
+                                        warnx_("%s[\"\"]: bad array subscript", v->name);
+                                        free(key);
+                                        return 1;
+                                }
+                                char* nonnull cv = convert_array_value(sh, v, eq, &eapp);
+                                sh_element_set(sh, v, 1, key, 0, eapp, cv);
+                                free(cv);
                                 free(key);
                         }
                 }
         } else {
                 for (size_t i = 0; i < vals->len; i++) {
-                        const char* nullable s = vals->v[i];
+                        const char* nonnull s = vals->v[i];
                         size_t idx = next;
-                        if (s[0] == '[') {
-                                const char* nullable rb = strstr(s, "]=");
-                                if (rb) {
-                                        char* nonnull subtext = xstrndup(s + 1, (size_t)(rb - s - 1));
-                                        int err = 0;
-                                        char* nonnull se = expand_to_string(sh, subtext);
-                                        intmax_t explicit_idx = arith_eval(sh, se, &err);
-                                        free(se);
-                                        free(subtext);
-                                        if (!err && explicit_idx >= 0) {
-                                                idx = (size_t)explicit_idx;
-                                                s = rb + 2;
-                                        }
+                        int eapp = 0;
+                        const char* nonnull value = s;
+                        const char* nullable ke = NULL;
+                        const char* nullable eq = array_elem_split(s, &ke, &eapp);
+                        if (eq) {
+                                char* nonnull subtext = xstrndup(s + 1, (size_t)(ke - s - 1));
+                                intmax_t explicit_idx = 0;
+                                int er = sh_eval_subscript(sh, subtext, &explicit_idx);
+                                free(subtext);
+                                if (er == 1) {
+                                        char* nonnull st = xstrdup(s + 1);
+                                        sh_arith_error(sh, "%s: arithmetic syntax error: operand expected", st);
+                                }
+                                if (er == 2) {
+                                        warnx_("%s: bad array subscript", v->name);
+                                        return 1;
+                                }
+                                if (explicit_idx >= 0) {
+                                        idx = (size_t)explicit_idx;
+                                        char* nullable cv = convert_array_value(sh, v, eq, &eapp);
+                                        sh_element_set(sh, v, 1, NULL, explicit_idx, eapp, cv);
+                                        free(cv);
+                                        next = idx + 1;
+                                        continue;
                                 }
                         }
-                        var_array_set(v, idx, s);
+                        int capp = 0;
+                        char* nonnull cv = convert_array_value(sh, v, value, &capp);
+                        sh_element_set(sh, v, 1, NULL, (intmax_t)idx, 0, cv);
+                        free(cv);
                         next = idx + 1;
                 }
         }
@@ -2427,6 +2654,8 @@ int sh_apply_array_values(shell* nonnull sh, var* nonnull v, word_list* nullable
 
 static int apply_array_item(shell* nonnull sh, array_item* nonnull ai, var_scope* nullable scope)
 {
+        if (!strcmp(ai->name, "DIRSTACK"))
+                return 0; /* bash ignores whole-array DIRSTACK assignments */
         if (sh_restricted_name(sh, ai->name)) {
                 warnx_("%s: readonly variable", ai->name);
                 return 1;
@@ -2437,6 +2666,22 @@ static int apply_array_item(shell* nonnull sh, array_item* nonnull ai, var_scope
                 if (scope)
                         return 1;
                 sh_throw(sh, EXN_ABORT, 1, 0);
+        }
+        if (ai->after_command && ai->attr_hint && v) {
+                if (ai->attr_hint & V_ASSOC) {
+                        if (!(v->attrs & V_ASSOC)) {
+                                char* nullable old = v->value;
+                                v->value = NULL;
+                                v->attrs |= V_ASSOC;
+                                v->attrs &= ~V_ARRAY;
+                                if (old) {
+                                        var_assoc_set(v, "0", old);
+                                        free(old);
+                                }
+                        }
+                }
+                if (ai->attr_hint & V_ARRAY)
+                        v->attrs |= V_ARRAY;
         }
         if (sh_var_noassign(sh, ai->name)) {
                 if (!ai->has_expanded) {
@@ -2508,13 +2753,13 @@ int sh_unset_function(shell* nonnull sh, const char* nonnull name)
         return 0;
 }
 
-static func_entry* nonnull define_function(shell* nonnull sh, const char* nonnull name, command* nonnull body, redirect* nullable redirs,
-                                           const char* nullable src_text, const char* nullable body_text, int line)
+static int define_function(shell* nonnull sh, const char* nonnull name, command* nonnull body, redirect* nullable redirs,
+                           const char* nullable src_text, const char* nullable body_text, int line)
 {
         func_entry* nullable f = sh_find_function(sh, name);
         if (f && (f->attrs & V_READONLY)) {
                 warnx_("%s: readonly function", name);
-                return f;
+                return 1;
         }
         if (!f) {
                 f = xcalloc(1, sizeof(*f));
@@ -2535,7 +2780,7 @@ static func_entry* nonnull define_function(shell* nonnull sh, const char* nonnul
                 src = sh->cf.argv0; /* -c functions come from $0 (bash) */
         f->source = xstrdup(src ? src : "");
         sh->ar.keep = 1;
-        return f;
+        return 0;
 }
 
 /* push/pop an array element for function frames (BASH_SOURCE, FUNCNAME) */
@@ -4568,9 +4813,8 @@ static int exec_node_inner(shell* nonnull sh, command* nonnull c)
         case CMD_CASE:
                 return exec_compound(sh, c);
         case CMD_FUNCTION:
-                define_function(sh, c->u.func.name, c->u.func.body, c->redirs,
-                                c->u.func.src_text, c->u.func.body_text, c->line);
-                return 0;
+                return define_function(sh, c->u.func.name, c->u.func.body, c->redirs,
+                                       c->u.func.src_text, c->u.func.body_text, c->line);
         case CMD_ARITH:
                 return exec_arith_cmd(sh, c);
         case CMD_COND:
@@ -4700,7 +4944,7 @@ static int exec_simple(shell* nonnull sh, command* nonnull c)
                         continue;
                 }
                 for (word* nullable w = e->u.w; w; w = w->alt_next) {
-                        if (!cmd_seen && assignment_eq(w->text)) {
+                        if ((!cmd_seen || sh->opts.keyword) && assignment_eq(w->text)) {
                                 assign_item* nonnull ai = make_assign_item(sh, w);
                                 *atail = ai;
                                 atail = &ai->next;
@@ -4722,6 +4966,28 @@ static int exec_simple(shell* nonnull sh, command* nonnull c)
                         cmd_seen = 1;
                         expand_word_ir(sh, w, XF_SPLIT | XF_GLOB | XF_TILDE, &words);
                 }
+        }
+
+        if (arrays && words.len && words.v[0] &&
+            (!strcmp(words.v[0], "readonly") || !strcmp(words.v[0], "export"))) {
+                int hint = 0;
+                for (size_t i = 1; i < words.len; i++) {
+                        const char* nonnull a = words.v[i];
+                        if (!strcmp(a, "--"))
+                                break;
+                        if (a[0] != '-' && a[0] != '+')
+                                break;
+                        if (a[0] == '-') {
+                                if (strchr(a + 1, 'a'))
+                                        hint |= V_ARRAY;
+                                if (strchr(a + 1, 'A'))
+                                        hint |= V_ASSOC;
+                        }
+                }
+                if (hint)
+                        for (array_item* nullable ai = arrays; ai; ai = ai->next)
+                                if (ai->after_command)
+                                        ai->attr_hint = hint;
         }
 
         if (sh->opts.xtrace) {
@@ -4783,8 +5049,9 @@ static int exec_simple(shell* nonnull sh, command* nonnull c)
 
         int st = 0;
         if (words.len == 0) {
+                int assign_st = 0;
                 for (assign_item* nullable ai = assigns; ai; ai = ai->next)
-                        apply_assign(sh, ai, NULL);
+                        assign_st |= apply_assign(sh, ai, NULL);
                 int arr_st = 0;
                 for (array_item* nullable ai = arrays; ai; ai = ai->next)
                         if (!ai->after_command)
@@ -4805,6 +5072,8 @@ static int exec_simple(shell* nonnull sh, command* nonnull c)
                 } else {
                         st = sh->lc.subst >= 0 ? sh->lc.subst : 0;
                 }
+                if (assign_st)
+                        st = 1;
                 if (arr_st)
                         st = arr_st;
                 if (saved)
@@ -4817,6 +5086,7 @@ static int exec_simple(shell* nonnull sh, command* nonnull c)
                  * posix mode (bash) */
                 if ((assigns || arrays) && (!special || !sh->opts.posix)) {
                         temp = scope_new(sh->scope);
+                        temp->temporary = 1;
                         sh->scope = temp;
                 }
                 for (assign_item* nullable ai = assigns; ai; ai = ai->next)
@@ -5803,6 +6073,8 @@ void shell_init(shell* nonnull sh, char* nullable* nonnull envp)
             {"PPID", NULL},
             {"BASH_SUBSHELL", "0"},
             {"OPTIND", "1"},
+            {"RANDOM", "0"},
+            {"SECONDS", "0"},
             {"OSTYPE", "linux-gnu"},
             {"HOSTTYPE", "x86_64"},
             {"MACHTYPE", "x86_64-pc-linux-gnu"},
@@ -5820,6 +6092,12 @@ void shell_init(shell* nonnull sh, char* nullable* nonnull envp)
                         snprintf(buf, sizeof(buf), "%d", getppid());
                         free(v->value);
                         v->value = xstrdup(buf);
+                }
+                const char* nonnull ints[] = {"OPTIND", "RANDOM", "SECONDS", NULL};
+                for (int i = 0; ints[i]; i++) {
+                        var* nullable iv = var_find(sh->globals, ints[i]);
+                        if (iv)
+                                iv->attrs |= V_INTEGER;
                 }
         }
         if (!var_find(sh->globals, "HOSTNAME")) {

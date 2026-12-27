@@ -260,11 +260,11 @@ static int apply_attrs(shell* nonnull sh, var* nonnull v, int set_mask, int clea
                 warnx_("%s: cannot destroy array variables in this way", v->name);
                 return 1;
         }
-        if ((set_mask & V_ASSOC) && (v->attrs & V_ARRAY) && var_array_count(v) > 0) {
+        if ((set_mask & V_ASSOC) && (v->attrs & V_ARRAY)) {
                 warnx_("%s: cannot convert indexed to associative array", v->name);
                 return 1;
         }
-        if ((set_mask & V_ARRAY) && (v->attrs & V_ASSOC) && v->assoc_len > 0) {
+        if ((set_mask & V_ARRAY) && (v->attrs & V_ASSOC)) {
                 warnx_("%s: cannot convert associative to indexed array", v->name);
                 return 1;
         }
@@ -289,11 +289,13 @@ static var* nullable declare_target(shell* nonnull sh, const char* nonnull name,
         var* nullable v;
         if (global) /* -g: ignore shadowing locals */
                 v = raw ? var_find_raw(sh->globals, name) : var_find(sh->globals, name);
+        else if (scope && create)
+                v = raw ? var_find_local_raw(scope, name) : var_find_local(scope, name);
         else if (raw)
                 v = var_find_raw(sh->scope, name);
         else
-                v = scope ? var_find_local(scope, name) : var_find(sh->scope, name);
-        if (!raw && create) {
+                v = var_find(sh->scope, name);
+        if (!raw && create && !scope) {
                 var* nullable rv = var_find_raw(sh->scope, name);
                 if (rv && (rv->attrs & V_NAMEREF))
                         /* unresolved nameref: create its target and address that */
@@ -428,6 +430,7 @@ static int valid_ref_target(const char* nullable s)
                 s++;
         if (*s == '[') {
                 int depth = 0;
+                int closed = 0;
                 while (*s) {
                         if (*s == '[') {
                                 depth++;
@@ -435,17 +438,28 @@ static int valid_ref_target(const char* nullable s)
                                 depth--;
                                 if (!depth) {
                                         s++;
+                                        closed = 1;
                                         break;
                                 }
                         }
                         s++;
                 }
+                if (!closed)
+                        return 0;
         }
         return *s == 0;
 }
 
 void sh_print_func_def(const func_entry* nonnull f)
 {
+        if (f->body && f->body->type == CMD_GROUP && !f->body->redirs &&
+            f->body->u.group.sub && f->body->u.group.sub->type == CMD_SIMPLE) {
+                printf("%s () \n{ \n", f->name);
+                char* nonnull body = sh_command_to_text(f->body->u.group.sub);
+                printf("    %s\n}\n", body);
+                free(body);
+                return;
+        }
         if (f->source_text) {
                 /* original definition text, kept out of the parser arena */
                 puts(f->source_text);
@@ -482,6 +496,8 @@ static int decl_parse_opts(shell* nonnull sh, int argc, char* nullable* nonnull 
 
         for (; o->argi < argc; o->argi++) {
                 char* nullable a = argv[o->argi];
+                if ((export_mode || readonly_mode) && a[0] == '+')
+                        break;
                 if (a[0] != '-' && a[0] != '+')
                         break;
                 if (!strcmp(a, "--")) {
@@ -498,6 +514,10 @@ static int decl_parse_opts(shell* nonnull sh, int argc, char* nullable* nonnull 
                         char c = *q;
                         if (readonly_mode && !strchr("aAfnp", c)) {
                                 warnx_("readonly: -%c: invalid option", c);
+                                return 2;
+                        }
+                        if (export_mode && !strchr("aAfnp", c)) {
+                                warnx_("export: -%c: invalid option", c);
                                 return 2;
                         }
                         if (readonly_mode && c == 'n') {
@@ -543,7 +563,7 @@ static int decl_parse_opts(shell* nonnull sh, int argc, char* nullable* nonnull 
                                 o->clear_mask |= bit;
                 }
         }
-        if (export_mode)
+        if (export_mode && !(o->clear_mask & V_EXPORT))
                 o->set_mask |= V_EXPORT;
         if (readonly_mode && !o->undo_ro)
                 o->set_mask |= V_READONLY;
@@ -619,12 +639,24 @@ static int decl_list(shell* nonnull sh, decl_opts* nonnull o, int local_mode, in
 {
 
         if (local_mode) {
-                /* bash lists the current function's locals */
+                /* bash lists the current function's locals sorted by name */
                 var_scope* nullable s = sh->function_scope;
-                if (s)
-                        for (size_t i = 0; i < s->nbuckets; i++)
-                                for (var* nullable v = s->buckets[i]; v; v = v->next)
-                                        print_decl(v);
+                if (!s)
+                        return 0;
+                var* nullable* nullable list = NULL;
+                size_t n = 0;
+                for (size_t i = 0; i < s->nbuckets; i++)
+                        for (var* nullable v = s->buckets[i]; v; v = v->next) {
+                                list = xrealloc(list, (n + 1) * sizeof(*list));
+                                list[n++] = v;
+                        }
+                if (n > 1)
+                        qsort(list, n, sizeof(*list), cmp_var);
+                for (size_t k = 0; k < n; k++) {
+                        sh_sync_special_var(sh, list[k]);
+                        print_decl(list[k]);
+                }
+                free(list);
                 return 0;
         }
         /* list all variables, sorted by name (bash) */
@@ -633,6 +665,8 @@ static int decl_list(shell* nonnull sh, decl_opts* nonnull o, int local_mode, in
         var* nonnull* nullable list = NULL;
         size_t n = 0, cap = 0;
         for (var_scope* nullable s = sh->scope; s; s = s->parent) {
+                if (s->temporary)
+                        continue;
                 for (size_t i = 0; i < s->nbuckets; i++) {
                         for (var* nullable v = s->buckets[i]; v; v = v->next) {
                                 int dup = 0;
@@ -663,14 +697,38 @@ static int decl_list(shell* nonnull sh, decl_opts* nonnull o, int local_mode, in
                                 continue;
                         if (readonly_mode && !(v->attrs & V_READONLY))
                                 continue;
+                        sh_sync_special_var(sh, v);
                         print_decl(v);
                 } else {
+                        sh_sync_special_var(sh, v);
                         print_assign_line(v);
                 }
         }
         free(list);
         sv_free(&seen);
         return 0;
+}
+
+static void inherit_contents(var* nonnull v, var* nonnull from)
+{
+        if (v == from)
+                return;
+        var_clear(v);
+        v->attrs = from->attrs;
+        v->assigned = from->assigned;
+        if (from->attrs & V_ASSOC) {
+                for (size_t i = 0; i < from->assoc_len; i++)
+                        var_assoc_set(v, from->assoc[i].key, from->assoc[i].val);
+        } else if (from->attrs & V_ARRAY) {
+                var_array_iter it;
+                intmax_t idx;
+                char* nonnull val;
+                var_array_iter_init(&it, from);
+                while (var_array_iter_next(&it, &idx, &val))
+                        var_array_set(v, (size_t)idx, val);
+        } else if (from->value) {
+                v->value = xstrdup(from->value);
+        }
 }
 
 static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
@@ -689,6 +747,7 @@ static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                                 warnx_("local: %s: not found", arg);
                                 status = 1;
                         } else {
+                                sh_sync_special_var(sh, lv);
                                 print_decl(lv);
                         }
                         free(nm);
@@ -777,13 +836,8 @@ static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                         v = declare_target(sh, name, &scope, o->global, 1,
                                            (o->set_mask & V_NAMEREF) != 0,
                                            export_mode || readonly_mode);
-                        if (inherit_from && v && v != inherit_from) {
-                                /* local -I: start from the caller's value */
-                                free(v->value);
-                                v->value = inherit_from->value
-                                               ? xstrdup(inherit_from->value)
-                                               : NULL;
-                        }
+                        if (inherit_from && v && v != inherit_from)
+                                inherit_contents(v, inherit_from);
                         /* the value is assigned before the variable becomes
                          * readonly, so `readonly -a a=(1)' works (bash) */
                         int ro_set = o->set_mask & V_READONLY;
@@ -798,6 +852,8 @@ static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                                 status = 1;
                         if (ro_set)
                                 apply_attrs(sh, v, V_READONLY, 0);
+                        if (sh->opts.allexport && v)
+                                v->attrs |= V_EXPORT;
                         free(name);
                         free(sub);
                         continue;
@@ -817,6 +873,14 @@ static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                         free(base);
                         continue;
                 }
+                if (o->print_mode && br) {
+                        warnx_("declare: %s: not found", arg);
+                        status = 1;
+                        free(base);
+                        continue;
+                }
+                int export_clear_only = export_mode && (o->clear_mask & V_EXPORT) &&
+                                        !(o->set_mask & V_EXPORT);
                 if (sh_restricted_name(sh, base)) {
                         if (export_mode || readonly_mode)
                                 warnx_("%s: readonly variable", base);
@@ -838,17 +902,16 @@ static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                 if (o->inherit && sh->scope->parent)
                         inherit_from = var_find(sh->scope->parent, base);
                 /* bash's -p ignores -g: print the normally-visible variable */
-                v = declare_target(sh, base, &scope, o->global && !o->print_mode, !o->print_mode,
+                v = declare_target(sh, base, &scope, o->global && !o->print_mode,
+                                   !o->print_mode && !export_clear_only,
                                    o->print_mode || ((o->set_mask | o->clear_mask) & V_NAMEREF),
                                    export_mode || readonly_mode);
-                if (inherit_from && v && v != inherit_from && !(v->attrs & (V_ARRAY | V_ASSOC))) {
-                        free(v->value);
-                        v->value = inherit_from->value
-                                       ? xstrdup(inherit_from->value)
-                                       : NULL;
-                }
+                if (inherit_from && v && v != inherit_from)
+                        inherit_contents(v, inherit_from);
                 free(base);
                 if (!v) {
+                        if (export_clear_only)
+                                continue;
                         if (o->print_mode)
                                 warnx_("declare: %s: not found", arg);
                         status = 1;
@@ -871,12 +934,16 @@ static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                     !v->value)
                         v->attrs |= V_ARRAY; /* declare a[5] creates an array */
                 int sm = o->set_mask;
-                if (readonly_mode)
-                        sm &= ~(V_ARRAY | V_ASSOC); /* bash only marks readonly */
+                if ((readonly_mode || export_mode) && !br)
+                        sm &= ~(V_ARRAY | V_ASSOC); /* plain name: bash keeps only x/r */
                 if (!o->print_mode && apply_attrs(sh, v, sm, o->clear_mask))
                         status = 1;
-                if (o->print_mode)
+                if (!o->print_mode && sh->opts.allexport && v)
+                        v->attrs |= V_EXPORT;
+                if (o->print_mode) {
+                        sh_sync_special_var(sh, v);
                         print_decl(v);
+                }
         }
         return status;
 }
@@ -978,6 +1045,11 @@ static int unset_element(shell* nonnull sh, var* nonnull v, const char* nonnull 
                 var_array_clear(v);
         } else if (v->attrs & V_ASSOC) {
                 char* nonnull subexp = expand_to_string(sh, sub);
+                if (!*subexp) {
+                        warnx_("%s[%s]: bad array subscript", v->name, sub);
+                        free(subexp);
+                        return 1;
+                }
                 var_assoc_remove(v, subexp);
                 free(subexp);
         } else {
@@ -1021,6 +1093,115 @@ static void unset_entry(shell* nonnull sh, const char* nonnull name, int mode_n)
         }
 }
 
+static int unset_one(shell* nonnull sh, const char* nonnull arg0, int mode_f, int mode_v, int mode_n)
+{
+        int status = 0;
+        char* nonnull arg = xstrdup(arg0);
+        char* nonnull name = arg;
+        char* nullable sub = NULL;
+        char* nullable br = strchr(name, '[');
+        if (br && !mode_f) {
+                if (mode_n) {
+                        /* unset -n ignores subscripted names (bash) */
+                        free(arg);
+                        return 0;
+                }
+                char* nullable rb = strrchr(br, ']');
+                if (!rb || rb[1]) {
+                        free(arg);
+                        return 0; /* malformed subscript: silent no-op */
+                }
+                *rb = 0;
+                sub = br + 1;
+                *br = 0;
+        }
+        if (!mode_f && (!strcmp(name, "BASH_SOURCE") || !strcmp(name, "BASH_LINENO") ||
+                        !strcmp(name, "BASH_ARGC") || !strcmp(name, "BASH_ARGV"))) {
+                warnx_("unset: %s: cannot unset", name);
+                status = 1;
+                goto done;
+        }
+        if (!mode_f && !sub && (!strcmp(name, "UID") || !strcmp(name, "EUID") ||
+                                !strcmp(name, "PPID") || !strcmp(name, "BASH_VERSINFO") ||
+                                !strcmp(name, "SHELLOPTS") || !strcmp(name, "BASHOPTS") ||
+                                sh_restricted_name(sh, name))) {
+                warnx_("%s: cannot unset: readonly variable", name);
+                status = 1;
+                goto done;
+        }
+        if (!mode_f && !mode_n && !sub && !strcmp(name, "FUNCNAME")) {
+                /* bash: FUNCNAME is gone for good */
+                sh->cf.funcname_disabled = 1;
+                unset_entry(sh, name, 0);
+                goto done;
+        }
+        /* unset of a nameref unsets the referenced variable (bash) */
+        var* nullable raw = var_find_raw(sh->scope, name);
+        if (!mode_f && !mode_n && raw && (raw->attrs & V_NAMEREF)) {
+                char* nullable rsub = NULL;
+                int circular = 0;
+                var* nullable tv = var_resolve_ex(sh->scope, name, sub, &rsub, NULL, NULL, &circular);
+                if (circular) {
+                        warnx_("warning: %s: circular name reference", name);
+                        unset_entry(sh, name, 0);
+                } else if (tv && (tv->attrs & V_READONLY)) {
+                        warnx_("%s: cannot unset: readonly variable", name);
+                        status = 1;
+                } else if (tv) {
+                        if (rsub) {
+                                if (!*rsub) {
+                                        if (tv->attrs & V_ASSOC) {
+                                                warnx_("%s[\"\"]: bad array subscript", name);
+                                                status = 1;
+                                        }
+                                } else {
+                                        status |= unset_element(sh, tv, rsub);
+                                }
+                        } else {
+                                unset_entry(sh, tv->name, 0);
+                        }
+                }
+                free(rsub);
+                goto done;
+        }
+
+        var* nullable v = mode_n ? var_find_raw(sh->scope, name) : var_find(sh->scope, name);
+        if (!mode_f && v) {
+                if (mode_n && !(v->attrs & V_NAMEREF))
+                        goto done; /* -n only acts on namerefs (bash) */
+                if (v->attrs & V_READONLY) {
+                        warnx_("%s: cannot unset: readonly variable", name);
+                        status = 1;
+                } else if (sub && !(v->attrs & (V_ARRAY | V_ASSOC))) {
+                        /* scalar: [0] is the variable itself, anything
+                         * else is an error (bash) */
+                        if (!strcmp(sub, "0")) {
+                                unset_entry(sh, name, 0);
+                        } else {
+                                warnx_("%s: not an array variable", name);
+                                status = 1;
+                        }
+                } else if (sub) {
+                        if (!*sub) {
+                                if (v->attrs & V_ASSOC) {
+                                        warnx_("%s[\"\"]: bad array subscript", name);
+                                        status = 1;
+                                }
+                        } else {
+                                status |= unset_element(sh, v, sub);
+                        }
+                } else {
+                        unset_entry(sh, name, mode_n);
+                }
+        } else if (mode_f || (!mode_v && !mode_n)) {
+                if (sh_unset_function(sh, name))
+                        status = 1;
+        }
+done:
+        free(arg);
+        return status;
+}
+
 int bi_unset(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
         int mode_f = 0, mode_v = 0, mode_n = 0;
@@ -1052,78 +1233,7 @@ int bi_unset(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         }
 
         int status = 0;
-        for (; argi < argc; argi++) {
-                char* nullable name = argv[argi];
-                char* nullable sub = NULL;
-                char* nullable br = strchr(name, '[');
-                if (br && !mode_f) {
-                        char* nullable rb = strrchr(br, ']');
-                        if (rb) {
-                                *rb = 0;
-                                sub = br + 1;
-                                *br = 0;
-                        }
-                }
-                if (!mode_f && (!strcmp(name, "BASH_SOURCE") || !strcmp(name, "BASH_LINENO") ||
-                                !strcmp(name, "BASH_ARGC") || !strcmp(name, "BASH_ARGV"))) {
-                        warnx_("unset: %s: cannot unset", name);
-                        status = 1;
-                        continue;
-                }
-                if (!mode_f && !sub && (!strcmp(name, "UID") || !strcmp(name, "EUID") || !strcmp(name, "PPID") || !strcmp(name, "BASH_VERSINFO") || !strcmp(name, "SHELLOPTS") || !strcmp(name, "BASHOPTS") || sh_restricted_name(sh, name))) {
-                        warnx_("%s: cannot unset: readonly variable", name);
-                        status = 1;
-                        continue;
-                }
-                if (!mode_f && !mode_n && !sub && !strcmp(name, "FUNCNAME")) {
-                        /* bash: FUNCNAME is gone for good */
-                        sh->cf.funcname_disabled = 1;
-                        unset_entry(sh, name, 0);
-                        continue;
-                }
-                /* unset of a nameref unsets the referenced variable (bash) */
-                var* nullable raw = var_find_raw(sh->scope, name);
-                if (!mode_f && !mode_n && raw && (raw->attrs & V_NAMEREF)) {
-                        char* nullable rsub = NULL;
-                        var* nullable tv = var_resolve(sh->scope, name, sub, &rsub, NULL);
-                        if (tv && (tv->attrs & V_READONLY)) {
-                                warnx_("%s: cannot unset: readonly variable", name);
-                                status = 1;
-                        } else if (tv) {
-                                if (rsub)
-                                        status |= unset_element(sh, tv, rsub);
-                                else
-                                        unset_entry(sh, tv->name, 0);
-                        }
-                        free(rsub);
-                        continue;
-                }
-
-                var* nullable v = mode_n ? var_find_raw(sh->scope, name) : var_find(sh->scope, name);
-                if (!mode_f && v) {
-                        if (mode_n && !(v->attrs & V_NAMEREF))
-                                continue; /* -n only acts on namerefs (bash) */
-                        if (v->attrs & V_READONLY) {
-                                warnx_("%s: cannot unset: readonly variable", name);
-                                status = 1;
-                        } else if (sub && !(v->attrs & (V_ARRAY | V_ASSOC))) {
-                                /* scalar: [0] is the variable itself, anything
-                                 * else is an error (bash) */
-                                if (!strcmp(sub, "0")) {
-                                        unset_entry(sh, name, 0);
-                                } else {
-                                        warnx_("%s: not an array variable", name);
-                                        status = 1;
-                                }
-                        } else if (sub) {
-                                status |= unset_element(sh, v, sub);
-                        } else {
-                                unset_entry(sh, name, mode_n);
-                        }
-                } else if (mode_f || !mode_v) {
-                        if (sh_unset_function(sh, name))
-                                status = 1;
-                }
-        }
+        for (; argi < argc; argi++)
+                status |= unset_one(sh, argv[argi], mode_f, mode_v, mode_n);
         return status;
 }

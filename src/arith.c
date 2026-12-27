@@ -505,6 +505,10 @@ static void assign_lval(ap* nonnull a, aval* nonnull l, intmax_t val)
         } else {
                 a_store(v, buf);
         }
+        if (!strcmp(v->name, "RANDOM") && v->value)
+                sh_random_seed(a->sh, strtoll(v->value, NULL, 10));
+        else if (!strcmp(v->name, "SECONDS") && v->value)
+                a->sh->start_time = time(NULL) - (time_t)strtoll(v->value, NULL, 10);
 }
 
 /* ---- grammar ---- */
@@ -547,6 +551,30 @@ static aval a_primary(ap* nonnull a)
                                                           : a->sh->ps.current_line;
                         return r;
                 }
+                if (!has_sub && name[0] == 'R' && !strcmp(name, "RANDOM")) {
+                        var* nullable rv = var_find(a->sh->scope, name);
+                        if (!rv)
+                                rv = var_set(a->sh->scope, name);
+                        rv->attrs |= V_INTEGER;
+                        r.lval = 1;
+                        r.v = rv;
+                        r.name = name_span;
+                        r.name_len = name_span_len;
+                        r.val = sh_random_next(a->sh);
+                        return r;
+                }
+                if (!has_sub && name[0] == 'S' && !strcmp(name, "SECONDS")) {
+                        var* nullable sv = var_find(a->sh->scope, name);
+                        if (!sv)
+                                sv = var_set(a->sh->scope, name);
+                        sv->attrs |= V_INTEGER;
+                        r.lval = 1;
+                        r.v = sv;
+                        r.name = name_span;
+                        r.name_len = name_span_len;
+                        r.val = (intmax_t)(time(NULL) - a->sh->start_time);
+                        return r;
+                }
                 var* nullable v = var_find(a->sh->scope, name);
                 if (has_sub) {
                         if (v && (v->attrs & V_ASSOC)) {
@@ -583,8 +611,7 @@ static aval a_primary(ap* nonnull a)
                         switch (name[0]) {
                         case 'R':
                                 if (!strcmp(name, "RANDOM")) {
-                                        a->sh->rand_state = a->sh->rand_state * 1103515245u + 12345u;
-                                        r.val = (a->sh->rand_state >> 16) & 0x7fff;
+                                        r.val = sh_random_next(a->sh);
                                         return r;
                                 }
                                 break;

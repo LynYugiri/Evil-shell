@@ -228,6 +228,10 @@ static int t_and(texpr* nonnull t)
                         break;
                 if (!strcmp(t->argv[t->pos], "-a"))
                         t->pos++;
+                else {
+                        t->err = 1;
+                        break;
+                }
                 int r = t_not(t);
                 v = v && r;
         }
@@ -283,6 +287,8 @@ int bi_test(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 if (r >= 0)
                         return r ? 0 : 1;
                 if (!strcmp(av[0], "!")) {
+                        if (!strcmp(av[1], "!"))
+                                return av[2][0] ? 0 : 1;
                         int r2 = 0;
                         int r1 = t_unary(sh, &r2, av[1], av[2]);
                         if (r2)

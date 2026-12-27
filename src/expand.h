@@ -23,8 +23,13 @@ char* nonnull expand_to_string(shell* nonnull sh, const char* nonnull text);
 /* does TEXT need the word-expansion pass before being used as arithmetic?
  * a plain expression can go straight to arith_eval. */
 int expand_text_needs_pass(const char* nonnull text);
-/* assign value to name or name[sub], following namerefs */
-void assign_name_value(shell* nonnull sh, const char* nonnull name_with_sub, const char* nonnull value);
+/* assign value to name or name[sub], following namerefs; 0 on success */
+int assign_name_value(shell* nonnull sh, const char* nonnull name_with_sub, const char* nonnull value);
+/* plain shell identifier: [_A-Za-z][_A-Za-z0-9]* */
+int sh_is_valid_name(const char* nullable s);
+/* expand and evaluate an indexed array subscript; 0 ok, 1 arith error,
+ * 2 empty/invalid subscript */
+int sh_eval_subscript(shell* nonnull sh, const char* nullable sub, intmax_t* nonnull out);
 /* expand bash prompt escapes (\u \h \w \$ ...), shared by PS1 and ${x@P} */
 char* nonnull sh_prompt_expand(shell* nonnull sh, const char* nonnull s);
 
