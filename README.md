@@ -7,7 +7,7 @@
 These projects/programs run directly and correctly under `evil` (with more to be explored):
 
 ```text
-portage (all components)
+portage (All components but ebuilds still lack testing)
 bashtop
 neofetch
 mkinitcpio (Arch Linux)
@@ -15,6 +15,7 @@ makepkg (Arch Linux)
 genfstab
 ldd
 ```
+If you find any compatibility issues, please feel free to report them to us, we need your report!
 
 ## Performance
 
