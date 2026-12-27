@@ -975,6 +975,19 @@ static void print_options(shell* nonnull sh, int reusable)
         }
 }
 
+static int set_named_option(shell* nonnull sh, const char* nonnull name, int on)
+{
+        int* nullable p = set_option_ptr(sh, name);
+        if (!p)
+                p = set_extra_opt_ptr(sh, name, 1);
+        if (!p) {
+                warnx_("set: %s: invalid option name", name);
+                return 0;
+        }
+        *p = on;
+        return 1;
+}
+
 int bi_set(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
         if (argc == 1) {
@@ -1048,14 +1061,8 @@ int bi_set(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 if (!strcmp(a, "-o") || !strcmp(a, "+o")) {
                         if (i + 1 < argc) {
                                 i++;
-                                int* nullable p = set_option_ptr(sh, argv[i]);
-                                if (!p)
-                                        p = set_extra_opt_ptr(sh, argv[i], 1);
-                                if (!p) {
-                                        warnx_("set: %s: invalid option name", argv[i]);
+                                if (!set_named_option(sh, argv[i], sign))
                                         return 2;
-                                }
-                                *p = sign;
                         } else {
                                 print_options(sh, !sign);
                         }
@@ -1125,6 +1132,15 @@ int bi_set(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                 break;
                         case 't':
                                 sh->opts.onecmd = sign;
+                                break;
+                        case 'o':
+                                if (i + 1 < argc) {
+                                        i++;
+                                        if (!set_named_option(sh, argv[i], sign))
+                                                return 2;
+                                } else {
+                                        print_options(sh, !sign);
+                                }
                                 break;
                         default:
                                 warnx_("set: -%c: invalid option", *q);
@@ -2664,6 +2680,15 @@ static int type_print_all(shell* nonnull sh, const char* nonnull name, int t_mod
 /* print PATH matches for name (all of them, or the first); returns count */
 static int print_path_matches(shell* nonnull sh, const char* nonnull name, int all)
 {
+        if (strchr(name, '/')) {
+                struct stat st;
+                if (access(name, X_OK) == 0 && stat(name, &st) == 0 &&
+                    !S_ISDIR(st.st_mode)) {
+                        puts(name);
+                        return 1;
+                }
+                return 0;
+        }
         const char* nullable path = var_get_str(sh->scope, "PATH");
         if (!path)
                 path = SH_DEFAULT_PATH;

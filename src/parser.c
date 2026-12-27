@@ -3397,20 +3397,41 @@ static const char* nonnull compile_dollar(cwctx* nonnull c, const char* nonnull 
                                 if (op[0] == '/') {
                                         size_t split = SIZE_MAX;
                                         int depth2 = 0;
-                                        for (size_t k = 0; k < arglen; k++) {
-                                                char ch2 = arg[k];
-                                                if (ch2 == '\\' && k + 1 < arglen) {
-                                                        k++;
+                                        const char* nonnull aend = arg + arglen;
+                                        for (const char* nullable t = arg; t < aend;) {
+                                                char ch2 = *t;
+                                                if (ch2 == '\\' && t + 1 < aend) {
+                                                        t += 2;
                                                         continue;
+                                                }
+                                                if (ch2 == '\'') {
+                                                        t = scan_skip_sq(t, aend);
+                                                        continue;
+                                                }
+                                                if (ch2 == '"') {
+                                                        t = scan_skip_dq(t, aend);
+                                                        continue;
+                                                }
+                                                if (ch2 == '`') {
+                                                        t = scan_skip_bt(t, aend);
+                                                        continue;
+                                                }
+                                                if (ch2 == '$') {
+                                                        const char* nonnull q2 = scan_skip_dollar(t, aend);
+                                                        if (q2 > t) {
+                                                                t = q2;
+                                                                continue;
+                                                        }
                                                 }
                                                 if (ch2 == '[') {
                                                         depth2++;
                                                 } else if (ch2 == ']') {
                                                         depth2--;
                                                 } else if (ch2 == '/' && depth2 == 0) {
-                                                        split = k;
+                                                        split = (size_t)(t - arg);
                                                         break;
                                                 }
+                                                t++;
                                         }
                                         size_t plen = split == SIZE_MAX ? arglen : split;
                                         part->u.param.argword =
@@ -3477,10 +3498,13 @@ static const char* nonnull compile_backtick(cwctx* nonnull c, const char* nonnul
         if (!(q > s + 1 && q <= end && q[-1] == '`'))
                 perror_tok(c->p, &c->p->tok, "unexpected EOF while looking for matching ``'");
         const char* nonnull ce = q - 1;
+        int strip_quote = c->in_dq && !(c->flags & (WCF_HEREDOC | WCF_PARAM_DQWORD));
         strbuf b;
         sb_init(&b);
         for (const char* nonnull t = s + 1; t < ce; t++) {
-                if (*t == '\\' && t + 1 < ce && (t[1] == '$' || t[1] == '`' || t[1] == '\\')) {
+                if (*t == '\\' && t + 1 < ce &&
+                    (t[1] == '$' || t[1] == '`' || t[1] == '\\' ||
+                     (strip_quote && t[1] == '"'))) {
                         sb_putc(&b, t[1]);
                         t++;
                 } else {
