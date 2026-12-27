@@ -503,6 +503,8 @@ static void assign_named(shell* nonnull sh, pref* nonnull r, const char* nonnull
                 return;
         if (r->has_sub && (!strcmp(r->sub, "@") || !strcmp(r->sub, "*")))
                 return;
+        if (sh_var_noassign(sh, r->name))
+                return;
         var* nonnull v = var_set(sh->scope, r->name);
         if (r->has_sub) {
                 if (v->attrs & V_ASSOC) {
@@ -3449,6 +3451,10 @@ void assign_name_value(shell* nonnull sh, const char* nonnull nref, const char* 
                         sub = br + 1;
                         *br = 0;
                 }
+        }
+        if (sh_var_noassign(sh, name)) {
+                free(name);
+                return;
         }
         char* nullable rsub = NULL;
         int ref_conflict = 0;

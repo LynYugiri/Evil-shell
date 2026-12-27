@@ -1,6 +1,7 @@
 // vim: set sw=8 ts=8 et:
 #include "arith.h"
 
+#include "exec.h"
 #include "expand.h"
 
 typedef struct atok {
@@ -456,6 +457,11 @@ static void assign_lval(ap* nonnull a, aval* nonnull l, intmax_t val)
                                                           : sizeof(nbuf) - 1;
                 memcpy(nbuf, l->name, n);
                 nbuf[n] = 0;
+                if (sh_var_noassign(a->sh, nbuf)) {
+                        if (!a->err)
+                                a->err = 4;
+                        return;
+                }
                 l->v = var_set(a->sh->scope, nbuf);
         }
         var* nullable v = l->v;
@@ -465,6 +471,11 @@ static void assign_lval(ap* nonnull a, aval* nonnull l, intmax_t val)
                 warnx_("%s: readonly variable", v->name);
                 if (!a->err)
                         a->err = 4; /* already reported */
+                return;
+        }
+        if (sh_var_noassign(a->sh, v->name)) {
+                if (!a->err)
+                        a->err = 4;
                 return;
         }
         char nbuf[32];

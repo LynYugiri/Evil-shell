@@ -717,6 +717,25 @@ static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                                 free(sub);
                                 continue;
                         }
+                        int noassign = sh_var_noassign(sh, name);
+                        int localizing = local_mode ||
+                                         (!export_mode && !readonly_mode &&
+                                          sh->cf.func_depth > 0 && !o->global);
+                        if (noassign) {
+                                if (localizing) {
+                                        warnx_("%s: %s: variable may not be assigned value",
+                                               argv[0], name);
+                                        status = 1;
+                                        free(name);
+                                        free(sub);
+                                        continue;
+                                }
+                                if (!export_mode && !readonly_mode) {
+                                        free(name);
+                                        free(sub);
+                                        continue;
+                                }
+                        }
                         if ((o->set_mask & V_NAMEREF) && val && !valid_ref_target(val)) {
                                 warnx_("declare: `%s': invalid variable name for name reference", val);
                                 status = 1;
@@ -775,7 +794,7 @@ static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                                 free(sub);
                                 continue;
                         }
-                        if (assign_decl_value(sh, v, sub, append, val))
+                        if (!noassign && assign_decl_value(sh, v, sub, append, val))
                                 status = 1;
                         if (ro_set)
                                 apply_attrs(sh, v, V_READONLY, 0);
@@ -803,6 +822,14 @@ static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                                 warnx_("%s: readonly variable", base);
                         else
                                 warnx_("%s: %s: readonly variable", argv[0], base);
+                        status = 1;
+                        free(base);
+                        continue;
+                }
+                if (!o->print_mode && sh_var_noassign(sh, base) &&
+                    (local_mode ||
+                     (!export_mode && !readonly_mode && sh->cf.func_depth > 0 && !o->global))) {
+                        warnx_("%s: %s: variable may not be assigned value", argv[0], base);
                         status = 1;
                         free(base);
                         continue;
@@ -1037,7 +1064,8 @@ int bi_unset(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                 *br = 0;
                         }
                 }
-                if (!mode_f && !sub && !strcmp(name, "BASH_SOURCE")) {
+                if (!mode_f && (!strcmp(name, "BASH_SOURCE") || !strcmp(name, "BASH_LINENO") ||
+                                !strcmp(name, "BASH_ARGC") || !strcmp(name, "BASH_ARGV"))) {
                         warnx_("unset: %s: cannot unset", name);
                         status = 1;
                         continue;

@@ -578,6 +578,16 @@ static var_scope* nonnull scope_root(var_scope* nonnull s)
         return s;
 }
 
+int var_name_noassign(const char* nonnull name)
+{
+        size_t n = strcspn(name, "[");
+#define NOASSIGN_IS(s) (sizeof(s) - 1 == n && !strncmp(name, s, n))
+        return NOASSIGN_IS("BASH_SOURCE") || NOASSIGN_IS("BASH_LINENO") ||
+               NOASSIGN_IS("BASH_ARGC") || NOASSIGN_IS("BASH_ARGV") ||
+               NOASSIGN_IS("FUNCNAME") || NOASSIGN_IS("GROUPS");
+#undef NOASSIGN_IS
+}
+
 var* nonnull var_set(var_scope* nonnull s, const char* nonnull name)
 {
         /* one raw lookup: v is its nameref resolution */

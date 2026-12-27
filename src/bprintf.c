@@ -1,6 +1,7 @@
 // vim: set sw=8 ts=8 et:
 #include "builtins.h"
 
+#include "exec.h"
 #include "expand.h"
 #include "var.h"
 
@@ -595,8 +596,11 @@ int bi_printf(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         } while (argi < argc);
 
 done:
+        int noassign = 0;
         if (varname) {
-                assign_name_value(sh, varname, out.s ? out.s : "");
+                noassign = sh_var_noassign(sh, varname);
+                if (!noassign)
+                        assign_name_value(sh, varname, out.s ? out.s : "");
         } else {
                 if (out.len)
                         fwrite(out.s, 1, out.len, stdout);
@@ -607,5 +611,5 @@ done:
                 clearerr(stdout);
                 return 1;
         }
-        return (num_err || fmt_err) ? 1 : 0;
+        return (num_err || fmt_err || noassign) ? 1 : 0;
 }

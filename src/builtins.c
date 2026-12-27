@@ -2432,6 +2432,8 @@ int bi_getopts(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 warnx_("%s: readonly variable", name);
                 return ret ? ret : 2; /* at EOF bash keeps the EOF status */
         }
+        if (sh_var_noassign(sh, name))
+                return 2;
         nv = var_set(sh->scope, name);
         free(nv->value);
         nv->value = xmalloc(2);
@@ -3508,6 +3510,8 @@ int bi_mapfile(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 arrname = "MAPFILE";
         if (maxn == 0)
                 maxn = -1; /* bash: -n 0 copies all lines */
+        if (sh_var_noassign(sh, arrname))
+                return 1;
         var* nullable v = var_find(sh->scope, arrname);
         if (v && (v->attrs & V_ASSOC)) {
                 warnx_("mapfile: %s: not an indexed array", arrname);

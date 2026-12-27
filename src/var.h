@@ -14,6 +14,7 @@
 #define V_LOWER 0x0100
 #define V_TRACE 0x0200
 #define V_CAPCASE 0x0400
+#define V_NOASSIGN 0x0800
 
 typedef struct assoc_kv {
         char* nonnull key;
@@ -77,6 +78,8 @@ void scope_free(var_scope* nullable s);
 /* monotonically increasing: changes whenever a var* may become stale */
 unsigned long var_generation(void);
 
+/* special bash arrays whose values may not be assigned (noassign) */
+int var_name_noassign(const char* nonnull name);
 var* nullable var_find(var_scope* nullable s, const char* nonnull name);     /* follows namerefs */
 var* nullable var_find_raw(var_scope* nullable s, const char* nonnull name); /* does not follow */
 var* nullable var_find_local(var_scope* nullable s, const char* nonnull name);

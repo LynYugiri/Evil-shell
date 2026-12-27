@@ -2158,6 +2158,29 @@ int sh_restricted_name(const shell* nonnull sh, const char* nonnull name)
                !strcmp(name, "ENV") || !strcmp(name, "BASH_ENV");
 }
 
+int sh_var_noassign(const shell* nonnull sh, const char* nonnull name)
+{
+        char base[64];
+        size_t n = strcspn(name, "[");
+        if (n < strlen(name)) {
+                if (n >= sizeof(base))
+                        return 0;
+                memcpy(base, name, n);
+                base[n] = 0;
+                name = base;
+        }
+        var* nullable v = var_find(sh->scope, name);
+        if (v)
+                return (v->attrs & V_NOASSIGN) != 0;
+        if (!var_name_noassign(name))
+                return 0;
+        if (!strcmp(name, "FUNCNAME") && sh->cf.funcname_disabled)
+                return 0;
+        if (!strcmp(name, "GROUPS"))
+                return 0; /* bash: after unset, GROUPS is ordinary */
+        return 1;
+}
+
 static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* nullable scope)
 {
         if (sh_restricted_name(sh, ai->name)) {
@@ -2202,6 +2225,10 @@ static void apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* 
                 /* an assignment error discards the current input unit;
                  * file-like input resumes at the next command (bash) */
                 sh_throw(sh, EXN_ABORT, 1, 0);
+        }
+        if (sh_var_noassign(sh, ai->name)) {
+                free(rsub);
+                return;
         }
         if (via_ref) {
                 if (!v) {
@@ -2392,6 +2419,14 @@ static int apply_array_item(shell* nonnull sh, array_item* nonnull ai, var_scope
                         return 1;
                 sh_throw(sh, EXN_ABORT, 1, 0);
         }
+        if (sh_var_noassign(sh, ai->name)) {
+                if (!ai->has_expanded) {
+                        strvec tmp;
+                        expand_array_values(sh, ai->values, &tmp);
+                        sv_free(&tmp);
+                }
+                return 0;
+        }
         if (v && (v->attrs & V_NAMEREF)) {
                 /* unresolved nameref target: create it instead of writing to the
                  * nameref itself (bash: ref+=(x) creates the target array) */
@@ -2528,6 +2563,8 @@ static arr_save arr_push(shell* nonnull sh, const char* nonnull varname, const c
         if (!bsv)
                 bsv = var_set(sh->scope, varname);
         bsv->attrs |= V_ARRAY;
+        if (var_name_noassign(varname))
+                bsv->attrs |= V_NOASSIGN;
         arr_detach(&sv, bsv);
         var_array_set(bsv, 0, value ? value : "");
         var_array_iter it = {0};
@@ -2550,7 +2587,7 @@ static var* nonnull arg_array(shell* nonnull sh, const char* nonnull name)
         var* nonnull v = var_find(sh->scope, name);
         if (!v)
                 v = var_set(sh->scope, name);
-        v->attrs |= V_ARRAY;
+        v->attrs |= V_ARRAY | V_NOASSIGN;
         return v;
 }
 
@@ -2624,6 +2661,7 @@ void sh_args_init(shell* nonnull sh)
         for (int i = 0; i < sh->cf.argc; i++)
                 var_array_set(vv, (size_t)(base + i),
                               sh->cf.argv[sh->cf.argc - 1 - i] ? sh->cf.argv[sh->cf.argc - 1 - i] : "");
+        vv->assigned = 1;
         sh->cf.args_seeded = 1;
 }
 
@@ -3736,6 +3774,10 @@ static int exec_for(shell* nonnull sh, command* nonnull c)
                 for (int i = 0; i < sh->cf.argc; i++)
                         sv_push(&words, xstrdup(sh->cf.argv[i]));
         }
+        if (sh_var_noassign(sh, c->u.for_cmd.var)) {
+                sv_free(&words);
+                return 1;
+        }
         if (c->type == CMD_SELECT) {
                 if (words.len == 0) {
                         sv_free(&words);
@@ -4603,6 +4645,29 @@ static int exec_simple(shell* nonnull sh, command* nonnull c)
                         *artail = ai;
                         artail = &ai->next;
                         if (c->assign_ok) {
+                                /* bash warns once for the function-local array
+                                 * assignment itself, then the builtin warns */
+                                if (ai->after_command && sh->cf.func_depth > 0 &&
+                                    sh_var_noassign(sh, ai->name) && words.len &&
+                                    words.v[0] &&
+                                    (!strcmp(words.v[0], "declare") ||
+                                     !strcmp(words.v[0], "typeset") ||
+                                     !strcmp(words.v[0], "local"))) {
+                                        int has_g = 0;
+                                        for (size_t wi = 1; wi < words.len; wi++) {
+                                                const char* nonnull warg = words.v[wi];
+                                                if (!strcmp(warg, "--"))
+                                                        break;
+                                                if (warg[0] != '-' && warg[0] != '+')
+                                                        break;
+                                                if (strchr(warg + 1, 'g'))
+                                                        has_g = 1;
+                                        }
+                                        if (!has_g)
+                                                warnx_("%s: %s: variable may not be assigned value",
+                                                       sh->cf.funcname ? sh->cf.funcname : "",
+                                                       ai->name);
+                                }
                                 /* let the declaration builtin see the name so
                                  * attributes (-a/-A/...) are applied first */
                                 sv_push_take(&words, xstrdup(ai->name));
@@ -5799,7 +5864,7 @@ void shell_init(shell* nonnull sh, char* nullable* nonnull envp)
                 }
                 var_remove(sh->globals, "GROUPS");
                 var* nonnull gv = var_create(sh->globals, "GROUPS");
-                gv->attrs |= V_ARRAY;
+                gv->attrs |= V_ARRAY | V_NOASSIGN;
                 char gbuf[32];
                 for (int i = 0; i < ng; i++) {
                         snprintf(gbuf, sizeof(gbuf), "%u", (unsigned)gs[i]);

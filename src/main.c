@@ -326,6 +326,14 @@ int main(int argc, char* nullable* nonnull argv)
                 sh.cf.argc = argc - i;
         }
 
+        {
+                var* nonnull bs = var_set(sh.scope, "BASH_SOURCE");
+                bs->attrs |= V_ARRAY | V_NOASSIGN;
+                bs->assigned = 1;
+                var* nonnull bl = var_set(sh.scope, "BASH_LINENO");
+                bl->attrs |= V_ARRAY | V_NOASSIGN;
+                bl->assigned = 1;
+        }
         if (sh.shopts.extdebug)
                 sh_args_init(&sh); /* BASH_ARGC/BASH_ARGV main frame */
         if (!interactive && !cmd_string && (force_stdin || i >= argc) && isatty(0))

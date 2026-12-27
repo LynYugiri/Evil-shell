@@ -88,6 +88,8 @@ static int set_var_str(shell* nonnull sh, const char* nonnull name, const char* 
                 warnx_("%s: readonly variable", name);
                 return 1;
         }
+        if (sh_var_noassign(sh, name))
+                return 1;
         assign_name_value(sh, name, val);
         return 0;
 }
@@ -505,6 +507,10 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 
         var* nullable arr = NULL;
         if (arrayname) {
+                if (sh_var_noassign(sh, arrayname)) {
+                        free(text);
+                        return 1;
+                }
                 arr = var_find(sh->scope, arrayname);
                 if (arr && (arr->attrs & V_ASSOC)) {
                         warnx_("read: %s: not an indexed array", arrayname);

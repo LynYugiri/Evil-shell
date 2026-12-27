@@ -40,6 +40,8 @@ const char* nullable sh_get_trap(const shell* nonnull sh, int sig);
 int sh_trap_set_depth(const shell* nonnull sh, int sig);
 /* names a restricted shell refuses to assign or unset (bash) */
 int sh_restricted_name(const shell* nonnull sh, const char* nonnull name);
+/* dynamic bash arrays whose values may not be assigned (noassign) */
+int sh_var_noassign(const shell* nonnull sh, const char* nonnull name);
 func_entry* nullable sh_find_function(const shell* nonnull sh, const char* nonnull name);
 int sh_unset_function(shell* nonnull sh, const char* nonnull name);
 void sh_print_func_def(const func_entry* nonnull f);
