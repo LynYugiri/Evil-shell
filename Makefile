@@ -2,7 +2,7 @@
 
 CLANG := $(shell command -v clang)
 
-.PHONY: dev release staticrelease san test test-san test-leak test-pty scan format clean oils pgo autofdo release++ bench
+.PHONY: dev release irelease staticrelease san test test-san test-leak test-pty scan format clean oils pgo autofdo release++ bench
 
 dev:
 	cmake --preset dev
@@ -11,6 +11,10 @@ dev:
 release:
 	cmake --preset release -DCMAKE_C_COMPILER=$(CLANG)
 	cmake --build --preset release
+
+irelease:
+	cmake --preset irelease -DCMAKE_C_COMPILER=$(CLANG) -DEVIL_ENABLE_DEBUG=ON -DEVIL_ENABLE_HELP=ON
+	cmake --build --preset irelease
 
 staticrelease:
 	cmake --preset static -DCMAKE_C_COMPILER=$(CLANG)

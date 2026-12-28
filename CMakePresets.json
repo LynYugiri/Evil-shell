@@ -39,6 +39,17 @@
       }
     },
     {
+      "name": "irelease",
+      "inherits": "release",
+      "displayName": "interactive release (clang + lld + ninja, gnu23, all features)",
+      "binaryDir": "${sourceDir}/build/irelease",
+      "cacheVariables": {
+        "EVIL_ENABLE_DEBUG": "ON",
+        "EVIL_ENABLE_HELP": "ON",
+        "EVIL_STATIC": "OFF"
+      }
+    },
+    {
       "name": "static",
       "inherits": "release",
       "displayName": "static release (no readline)",
@@ -60,6 +71,10 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "irelease",
+      "configurePreset": "irelease"
     },
     {
       "name": "static",
