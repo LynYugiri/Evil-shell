@@ -2,23 +2,17 @@
 #include "exec.h"
 
 #include "builtins.h"
+#include "evil_readline.h"
 #include "expand.h"
 #include "input.h"
 #include "parser.h"
-
-#if defined(HAVE_READLINE)
-#include <readline/history.h>
-#include <readline/readline.h>
-#endif
 
 static int repl(shell* nonnull sh)
 {
         strbuf pending;
         sb_init(&pending);
         int status = 0;
-#if defined(HAVE_READLINE)
-        using_history();
-#endif
+        evil_readline_init();
         for (;;) {
                 if (sh->opts.notify)
                         sh_jobs_notify(sh);
@@ -27,30 +21,15 @@ static int repl(shell* nonnull sh)
                 if (!raw)
                         raw = pending.len ? "> " : "$ ";
                 char* nonnull prompt = sh_prompt_expand(sh, raw);
-#if defined(HAVE_READLINE)
-                char* nullable line = readline(prompt);
+                char* nullable line = evil_readline_read(prompt);
                 free(prompt);
                 if (!line)
                         break;
                 if (*line && pending.len == 0)
-                        add_history(line);
+                        evil_readline_add_history(line);
                 sb_puts(&pending, line);
                 sb_putc(&pending, '\n');
                 free(line);
-#else
-                fputs(prompt, stderr);
-                fflush(stderr);
-                free(prompt);
-                char* nullable line = NULL;
-                size_t cap = 0;
-                ssize_t n = getline(&line, &cap, stdin);
-                if (n < 0) {
-                        free(line);
-                        break;
-                }
-                sb_putn(&pending, line, (size_t)n);
-                free(line);
-#endif
                 /* completeness check with a scratch parser */
                 arena a;
                 arena_init(&a);

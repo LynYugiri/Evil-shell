@@ -32,12 +32,15 @@ foreach(hdr IN LISTS EVIL_HEADERS)
 endforeach()
 
 file(GLOB EVIL_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.c)
+file(GLOB EVIL_READLINE_SOURCES CONFIGURE_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/libs/EvilReadline/*.c)
+list(APPEND EVIL_SOURCES ${EVIL_READLINE_SOURCES})
 if(NOT EVIL_ENABLE_DEBUG)
   list(REMOVE_ITEM EVIL_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/astdump.c)
 endif()
 
 add_executable(evil ${EVIL_SOURCES})
-target_include_directories(evil PRIVATE src)
+target_include_directories(evil PRIVATE src libs/EvilReadline)
 target_compile_options(evil PRIVATE
   -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
   -Wnullability -Wno-nullability-completeness
@@ -94,7 +97,7 @@ add_custom_target(analyze
   COMMAND ${CMAKE_C_COMPILER} --analyze -Xanalyzer -analyzer-output=text
           ${EVIL_ANALYZER_ARGS} -std=gnu23
           -DEVIL_ENABLE_HELP=$<BOOL:${EVIL_ENABLE_HELP}>
-          -DEVIL_ENABLE_DEBUG=$<BOOL:${EVIL_ENABLE_DEBUG}> -Isrc ${EVIL_SOURCES}
+          -DEVIL_ENABLE_DEBUG=$<BOOL:${EVIL_ENABLE_DEBUG}> -Isrc -Ilibs/EvilReadline ${EVIL_SOURCES}
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
   COMMENT "Running clang static analyzer"
   VERBATIM)
@@ -138,9 +141,22 @@ if(PYTHON3_EXECUTABLE AND EXISTS ${OILS_DIR}/spec)
     VERBATIM)
 endif()
 
+# PTY interaction tests (differential against bash)
+if(PYTHON3_EXECUTABLE)
+  add_custom_target(check-pty
+    COMMAND ${PYTHON3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/pty/run_pty_diff.py $<TARGET_FILE:evil>
+    DEPENDS evil
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Running PTY compatibility tests"
+    VERBATIM)
+endif()
+
 # clang-format over the sources (help_docs.h is generated: leave it alone)
 find_program(CLANG_FORMAT_EXECUTABLE clang-format)
 file(GLOB EVIL_HEADERS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.h)
+file(GLOB EVIL_READLINE_HEADERS CONFIGURE_DEPENDS
+  ${CMAKE_CURRENT_SOURCE_DIR}/libs/EvilReadline/*.h)
+list(APPEND EVIL_HEADERS ${EVIL_READLINE_HEADERS})
 list(REMOVE_ITEM EVIL_HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/src/help_docs.h)
 if(CLANG_FORMAT_EXECUTABLE)
   add_custom_target(format
