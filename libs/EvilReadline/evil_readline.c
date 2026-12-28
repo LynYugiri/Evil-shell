@@ -3,6 +3,7 @@
 
 #if defined(HAVE_READLINE)
 #include <readline/history.h>
+#include <readline/keymaps.h>
 #include <readline/readline.h>
 
 static int evil_magic_space(int count, int key)
@@ -23,6 +24,23 @@ static int reedit_startup_hook(void)
                 rl_startup_hook = old_startup_hook;
         }
         return 0;
+}
+
+static const char* nullable edit_initial;
+static rl_hook_func_t* nullable edit_old_hook;
+
+static int edit_startup_hook(void)
+{
+        int r = 0;
+        if (edit_old_hook)
+                r = edit_old_hook();
+        if (edit_initial) {
+                r |= rl_insert_text(edit_initial);
+                edit_initial = NULL;
+                rl_startup_hook = edit_old_hook;
+                edit_old_hook = NULL;
+        }
+        return r;
 }
 #endif
 
@@ -111,6 +129,85 @@ char* nullable evil_readline_read(const char* nonnull prompt)
         if (n > 0 && line[n - 1] == '\n')
                 line[n - 1] = '\0';
         return line;
+#endif
+}
+
+
+char* nullable evil_readline_read_edit(FILE* nonnull instream,
+                                       const evil_readline_edit_opts* nonnull opts,
+                                       int* nullable timed_out)
+{
+        if (timed_out)
+                *timed_out = 0;
+        evil_readline_init();
+#if defined(HAVE_READLINE)
+        FILE* nullable save_instream = rl_instream;
+        rl_completion_func_t* nullable save_attempt = rl_attempted_completion_function;
+        rl_hook_func_t* nullable save_startup = rl_startup_hook;
+        int save_nchars = rl_num_chars_to_read;
+
+        int delim_saved = 0;
+        int old_ret_type = 0, old_delim_type = 0;
+        rl_command_func_t* nullable old_ret_func = NULL;
+        rl_command_func_t* nullable old_delim_func = NULL;
+        if (opts->delim != '\n') {
+                Keymap cmap = rl_get_keymap();
+                old_ret_type = cmap[RETURN].type;
+                old_ret_func = cmap[RETURN].function;
+                cmap[RETURN].type = ISFUNC;
+                cmap[RETURN].function = rl_insert;
+                if (opts->delim >= 0) {
+                        old_delim_type = cmap[opts->delim].type;
+                        old_delim_func = cmap[opts->delim].function;
+                        cmap[opts->delim].type = ISFUNC;
+                        cmap[opts->delim].function = rl_newline;
+                }
+                delim_saved = 1;
+        }
+        if (!opts->use_bash_completion)
+                rl_attempted_completion_function = NULL;
+        if (opts->nchars > 0)
+                rl_num_chars_to_read = opts->nchars;
+        if (opts->timeout_ms > 0) {
+                unsigned sec = (unsigned)(opts->timeout_ms / 1000);
+                unsigned usec = (unsigned)((opts->timeout_ms % 1000) * 1000);
+                rl_set_timeout(sec, usec);
+        }
+        if (opts->initial) {
+                edit_initial = opts->initial;
+                edit_old_hook = save_startup;
+                rl_startup_hook = edit_startup_hook;
+        }
+        rl_instream = instream;
+        char* nullable ret = readline(opts->prompt ? opts->prompt : "");
+        int was_timeout = (!ret && RL_ISSTATE(RL_STATE_TIMEOUT));
+        rl_instream = save_instream;
+        if (opts->timeout_ms > 0)
+                rl_clear_timeout();
+        rl_attempted_completion_function = save_attempt;
+        rl_num_chars_to_read = save_nchars;
+        if (opts->initial) {
+                edit_initial = NULL;
+                edit_old_hook = NULL;
+                if (rl_startup_hook == edit_startup_hook)
+                        rl_startup_hook = save_startup;
+        }
+        if (delim_saved) {
+                Keymap cmap = rl_get_keymap();
+                cmap[RETURN].type = old_ret_type;
+                cmap[RETURN].function = old_ret_func;
+                if (opts->delim >= 0) {
+                        cmap[opts->delim].type = old_delim_type;
+                        cmap[opts->delim].function = old_delim_func;
+                }
+        }
+        if (was_timeout && timed_out)
+                *timed_out = 1;
+        return ret;
+#else
+        (void)instream;
+        (void)opts;
+        return evil_readline_read(opts->prompt ? opts->prompt : "");
 #endif
 }
 

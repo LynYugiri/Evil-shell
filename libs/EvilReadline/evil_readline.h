@@ -16,6 +16,20 @@ int evil_readline_is_enabled(void);
  * newline, or NULL on EOF/error. The caller owns the returned string. */
 char* nullable evil_readline_read(const char* nonnull prompt);
 
+/* read -e / read -E helper. */
+typedef struct evil_readline_edit_opts {
+        const char* nullable prompt;
+        const char* nullable initial;
+        int use_bash_completion;
+        int nchars;
+        int delim;
+        int timeout_ms;
+} evil_readline_edit_opts;
+
+char* nullable evil_readline_read_edit(FILE* nonnull instream,
+                                       const evil_readline_edit_opts* nonnull opts,
+                                       int* nullable timed_out);
+
 /* Add one line to the in-memory history list. */
 void evil_readline_add_history(const char* nonnull line);
 

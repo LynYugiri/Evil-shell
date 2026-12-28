@@ -1,6 +1,7 @@
 // vim: set sw=8 ts=8 et:
 #include "builtins.h"
 
+#include "evil_readline.h"
 #include "exec.h"
 #include "expand.h"
 
@@ -210,8 +211,10 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         int maxchars = -1, exact = 0;
         int timeout_ms = -1;
         int bad = 0;
+        int edit = 0, use_bash_completion = 0;
         char delim = '\n';
         const char* nullable prompt = NULL;
+        const char* nullable itext = NULL;
         const char* nullable arrayname = NULL;
         int argi = 1;
 
@@ -234,7 +237,12 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                 silent = 1;
                                 break;
                         case 'e':
-                                break; /* readline: ignore */
+                                edit = 1;
+                                break;
+                        case 'E':
+                                edit = 1;
+                                use_bash_completion = 1;
+                                break;
                         case 'p':
                                 if (*o) {
                                         prompt = o;
@@ -321,10 +329,12 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                 break;
                         }
                         case 'i':
-                                if (*o)
+                                if (*o) {
+                                        itext = o;
                                         o += strlen(o);
-                                else if (argi + 1 < argc)
-                                        argi++;
+                                } else if (argi + 1 < argc) {
+                                        itext = argv[++argi];
+                                }
                                 break;
                         default:
                                 warnx_("read: -%c: invalid option", flag);
@@ -372,16 +382,26 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 int r = poll(&pfd, 1, 0);
                 return r > 0 && (pfd.revents & POLLIN) ? 0 : 1;
         }
+        int input_is_tty = isatty(fd);
+        if ((prompt || edit || silent) && !input_is_tty) {
+                prompt = NULL;
+                edit = silent = 0;
+                itext = NULL;
+        }
+        if (edit && !evil_readline_is_enabled()) {
+                edit = 0;
+                itext = NULL;
+        }
         bread_reader rd;
         reader_init(&rd, fd);
-        if (prompt && isatty(fd)) {
+        if (prompt && input_is_tty && !edit) {
                 fputs(prompt, stderr);
                 fflush(stderr);
         }
 
         struct termios oldt, newt;
         int echo_off = 0;
-        if (silent && isatty(fd)) {
+        if (silent && input_is_tty) {
                 if (tcgetattr(fd, &oldt) == 0) {
                         newt = oldt;
                         newt.c_lflag &= ~(tcflag_t)(ECHO);
@@ -395,6 +415,55 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         int nread = 0;
         int status = 0;
         int eof = 0;
+        if (edit && !(maxchars == 0)) {
+                FILE* nonnull fp = stdin;
+                int close_fp = 0;
+                if (fd != 0) {
+                        int fd2 = dup(fd);
+                        fp = fd2 >= 0 ? fdopen(fd2, "r") : NULL;
+                        if (!fp) {
+                                if (fd2 >= 0)
+                                        close(fd2);
+                                if (echo_off)
+                                        tcsetattr(fd, TCSANOW, &oldt);
+                                sb_free(&line);
+                                warnx_("read: %d: %s", fd, strerror(errno));
+                                return 1;
+                        }
+                        close_fp = 1;
+                }
+                evil_readline_edit_opts eopts = {
+                    .prompt = prompt,
+                    .initial = itext,
+                    .use_bash_completion = use_bash_completion,
+                    .nchars = maxchars > 0 ? maxchars : 0,
+                    .delim = (unsigned char)delim,
+                    .timeout_ms = timeout_ms > 0 ? timeout_ms : 0,
+                };
+                int timed_out = 0;
+                char* nullable rl = evil_readline_read_edit(fp, &eopts, &timed_out);
+                if (close_fp)
+                        fclose(fp);
+                if (timed_out) {
+                        status = 142;
+                } else if (!rl) {
+                        eof = 1;
+                } else if (raw) {
+                        sb_puts(&line, rl);
+                } else {
+                        for (const char* nonnull p = rl; *p; p++) {
+                                if (*p == '\\' && p[1]) {
+                                        p++;
+                                        sb_putc(&line, '\001');
+                                        sb_putc(&line, *p);
+                                } else if (*p != '\\') {
+                                        sb_putc(&line, *p);
+                                }
+                        }
+                }
+                free(rl);
+                nread = (int)line.len;
+        } else
         for (;;) {
                 if (maxchars >= 0 && nread >= maxchars)
                         break;
