@@ -45,4 +45,10 @@ int evil_fc_command(struct shell* nonnull sh, int argc, char* nullable* nonnull 
 /* Queue text for the next readline() call (histverify / histreedit / fc). */
 void evil_readline_reedit(const char* nonnull line);
 
+/* Programmable completion subsystem (complete / compgen / compopt). */
+void evil_completion_init(void);
+int evil_complete_command(struct shell* nonnull sh, int argc, char* nullable* nonnull argv);
+int evil_compgen_command(struct shell* nonnull sh, int argc, char* nullable* nonnull argv);
+int evil_compopt_command(struct shell* nonnull sh, int argc, char* nullable* nonnull argv);
+
 #endif

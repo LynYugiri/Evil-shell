@@ -80,6 +80,7 @@ void evil_readline_init(void)
         rl_readline_name = "Bash";
         rl_add_defun("magic-space", evil_magic_space, ' ');
         rl_initialize();
+        evil_completion_init();
         if (editing_mode_vi)
                 rl_vi_editing_mode(1, 0);
 #endif

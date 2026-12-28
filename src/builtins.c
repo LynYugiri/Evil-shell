@@ -4799,120 +4799,20 @@ int bi_caller(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         return 0;
 }
 
-static void compgen_line(const char* nonnull prefix, const char* nonnull s, const char* nonnull suffix)
-{
-        printf("%s%s%s\n", prefix, s, suffix);
-}
-
 int bi_compgen(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
-        const char* nullable gpat = NULL;
-        const char* nullable action = NULL;
-        const char *nonnull prefix = "", *nonnull suffix = "";
-        int mode = 0;
-        int argi = 1;
-        for (; argi < argc; argi++) {
-                char* nonnull a = argv[argi];
-                if (a[0] != '-' || !a[1])
-                        break;
-                if (!strcmp(a, "--")) {
-                        argi++;
-                        break;
-                }
-                for (size_t k = 1; a[k]; k++) {
-                        char f = a[k];
-                        if (f == 'G' && argi + 1 < argc)
-                                gpat = argv[++argi];
-                        else if (f == 'A' && argi + 1 < argc)
-                                action = argv[++argi];
-                        else if (f == 'P' && argi + 1 < argc)
-                                prefix = argv[++argi];
-                        else if (f == 'S' && argi + 1 < argc)
-                                suffix = argv[++argi];
-                        else if ((f == 'W' || f == 'X') && argi + 1 < argc)
-                                argi++;
-                        else
-                                mode = f;
-                }
-        }
-        int printed = 0;
-        if (gpat) {
-                glob_t g;
-                memset(&g, 0, sizeof(g));
-                if (glob(gpat, 0, NULL, &g) == 0) {
-                        for (size_t i = 0; i < g.gl_pathc; i++) {
-                                compgen_line(prefix, g.gl_pathv[i], suffix);
-                                printed++;
-                        }
-                        globfree(&g);
-                }
-        }
-        const char* nullable a = action;
-        char modebuf[2] = {0, 0};
-        if (!a && mode) {
-                modebuf[0] = (char)mode;
-                a = modebuf;
-        }
-        if (a) {
-                if (!strcmp(a, "command") || !strcmp(a, "c")) {
-                        for (func_entry* nullable f = sh->cmds.functions; f; f = f->next) {
-                                compgen_line(prefix, f->name, suffix);
-                                printed++;
-                        }
-                } else if (!strcmp(a, "function")) {
-                        for (func_entry* nullable f = sh->cmds.functions; f; f = f->next) {
-                                compgen_line(prefix, f->name, suffix);
-                                printed++;
-                        }
-                } else if (!strcmp(a, "variable") || !strcmp(a, "v") || !strcmp(a, "export") || !strcmp(a, "e")) {
-                        int want_export = !strcmp(a, "export") || !strcmp(a, "e");
-                        strvec seen;
-                        sv_init(&seen);
-                        for (var_scope* nullable s = sh->scope; s; s = s->parent) {
-                                for (size_t i = 0; i < s->nbuckets; i++) {
-                                        for (var* nullable v = s->buckets[i]; v; v = v->next) {
-                                                if (want_export && !(v->attrs & V_EXPORT))
-                                                        continue;
-                                                int dup = 0;
-                                                for (size_t k = 0; k < seen.len; k++)
-                                                        if (!strcmp(seen.v[k], v->name))
-                                                                dup = 1;
-                                                if (dup)
-                                                        continue;
-                                                sv_push(&seen, xstrdup(v->name));
-                                                compgen_line(prefix, v->name, suffix);
-                                                printed++;
-                                        }
-                                }
-                        }
-                        sv_free(&seen);
-                } else if (!strcmp(a, "file") || !strcmp(a, "f") || !strcmp(a, "directory") || !strcmp(a, "d")) {
-                        int want_dir = !strcmp(a, "directory") || !strcmp(a, "d");
-                        glob_t g;
-                        memset(&g, 0, sizeof(g));
-                        if (glob("*", 0, NULL, &g) == 0) {
-                                for (size_t i = 0; i < g.gl_pathc; i++) {
-                                        struct stat st;
-                                        if (stat(g.gl_pathv[i], &st) != 0)
-                                                continue;
-                                        if (want_dir && !S_ISDIR(st.st_mode))
-                                                continue;
-                                        if (!want_dir && S_ISDIR(st.st_mode))
-                                                continue;
-                                        compgen_line(prefix, g.gl_pathv[i], suffix);
-                                        printed++;
-                                }
-                                globfree(&g);
-                        }
-                } else if (!strcmp(a, "builtin") || !strcmp(a, "b") || !strcmp(a, "keyword") || !strcmp(a, "k")) {
-                        /* minimal */
-                } else if (!strcmp(a, "alias") || !strcmp(a, "a")) {
-                        /* aliases not exported */
-                }
-        }
-        return printed ? 0 : 1;
+        return evil_compgen_command(sh, argc, argv);
 }
-STUB(bi_complete, "complete: not supported")
+
+int bi_complete(shell* nonnull sh, int argc, char* nullable* nonnull argv)
+{
+        return evil_complete_command(sh, argc, argv);
+}
+
+int bi_compopt(shell* nonnull sh, int argc, char* nullable* nonnull argv)
+{
+        return evil_compopt_command(sh, argc, argv);
+}
 
 /* ================= table ================= */
 
@@ -4966,6 +4866,7 @@ int bi_help(shell* nonnull, int, char* nullable* nonnull);
 int bi_caller(shell* nonnull, int, char* nullable* nonnull);
 int bi_compgen(shell* nonnull, int, char* nullable* nonnull);
 int bi_complete(shell* nonnull, int, char* nullable* nonnull);
+int bi_compopt(shell* nonnull, int, char* nullable* nonnull);
 
 int bi_test(shell* nonnull, int, char* nullable* nonnull);
 int bi_printf(shell* nonnull, int, char* nullable* nonnull);
@@ -4995,6 +4896,7 @@ static const builtin builtins[] = {
     {"command", bi_command, 0},
     {"compgen", bi_compgen, 0},
     {"complete", bi_complete, 0},
+    {"compopt", bi_compopt, 0},
     {"continue", bi_continue, 1},
     {"declare", bi_declare, 0},
     {"dirs", bi_dirs, 0},
@@ -5176,4 +5078,74 @@ void setopt_set_by_name(shell* nonnull sh, const char* nonnull name, int on)
                 p = set_extra_opt_ptr(sh, name, 1);
         if (p)
                 *p = on;
+}
+
+/* ================= completion name enumerators ================= */
+
+void sh_alias_all_names(strvec* nonnull out)
+{
+        for (alias_entry* nullable a = g_aliases; a; a = a->next)
+                sv_push(out, xstrdup(a->name));
+}
+
+void sh_builtin_all_names(strvec* nonnull out)
+{
+        for (size_t k = 0; k < builtin_table_size(); k++)
+                sv_push(out, xstrdup(builtin_table_at(k)->name));
+}
+
+void sh_keyword_all_names(strvec* nonnull out)
+{
+        static const char* nonnull const names[] = {
+            "if", "then", "else", "elif", "fi", "case", "esac", "for",
+            "select", "while", "until", "do", "done", "in", "function",
+            "time", "{", "}", "!", "[[", "]]", "coproc"};
+        for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); k++)
+                sv_push(out, xstrdup(names[k]));
+}
+
+void sh_help_all_topics(strvec* nonnull out)
+{
+#if EVIL_ENABLE_HELP
+        for (int k = 0; help_docs[k].name; k++)
+                sv_push(out, xstrdup(help_docs[k].name));
+        if (out->len > 1)
+                qsort(out->v, out->len, sizeof(char*), str_ptr_cmp);
+#else
+        (void)out;
+#endif
+}
+
+void sh_setopt_all_names(strvec* nonnull out)
+{
+        for (int k = 0; option_names[k]; k++)
+                sv_push(out, xstrdup(option_names[k]));
+}
+
+void sh_shopt_all_names(strvec* nonnull out)
+{
+        for (size_t k = 0; k < sizeof(shopt_defs) / sizeof(shopt_defs[0]); k++)
+                sv_push(out, xstrdup(shopt_defs[k].name));
+}
+
+void sh_signal_all_names(strvec* nonnull out)
+{
+        sv_push(out, xstrdup("EXIT"));
+        for (int i = 1; i < 65; i++) {
+                char buf[64];
+                if (i == 32 || i == 33) {
+                        snprintf(buf, sizeof(buf), "SIGJUNK(%d)", i);
+                        sv_push(out, xstrdup(buf));
+                        continue;
+                }
+                const char* nullable nm = signal_display_name(i, buf, sizeof(buf));
+                if (!nm)
+                        continue;
+                char full[80];
+                snprintf(full, sizeof(full), "SIG%s", nm);
+                sv_push(out, xstrdup(full));
+        }
+        sv_push(out, xstrdup("DEBUG"));
+        sv_push(out, xstrdup("ERR"));
+        sv_push(out, xstrdup("RETURN"));
 }

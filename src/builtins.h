@@ -46,4 +46,13 @@ void sh_reaped_add(shell* nonnull sh, pid_t pid, int st);
 /* set -b: print changed job statuses asynchronously before the next prompt */
 void sh_jobs_notify(shell* nonnull sh);
 
+/* read-only enumerators for programmable completion */
+void sh_alias_all_names(strvec* nonnull out);
+void sh_builtin_all_names(strvec* nonnull out);
+void sh_keyword_all_names(strvec* nonnull out);
+void sh_help_all_topics(strvec* nonnull out);
+void sh_setopt_all_names(strvec* nonnull out);
+void sh_shopt_all_names(strvec* nonnull out);
+void sh_signal_all_names(strvec* nonnull out);
+
 #endif
