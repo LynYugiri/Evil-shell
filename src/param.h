@@ -3,12 +3,14 @@
 #define SH_PARAM_H
 
 #include "common.h"
+#include "ast.h"
 
 /* Parsed `${...}` prefix: name, optional subscript, length/indirect flags
  * and the operator position. */
 typedef struct sh_param_ref {
         char name[256];
         char sub[1024];
+        param_op op;
         int has_sub;
         int length;   /* ${#...} */
         int indirect; /* ${!...} */
@@ -23,5 +25,8 @@ void sh_param_parse(const char* nonnull s, size_t n, SH_PARAM_REF* nonnull r);
  * "@Q", ...) and returns the index of the operator argument. */
 size_t sh_param_op(const char* nonnull inner, size_t n, size_t op_start,
                    char* nonnull op);
+
+/* Find the top-level ':' splitting a substring offset[:length] operand. */
+int sh_param_slice_colon(const char* nonnull s, size_t n, size_t from);
 
 #endif

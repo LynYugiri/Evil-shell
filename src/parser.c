@@ -3382,82 +3382,167 @@ static const char* nonnull compile_dollar(cwctx* nonnull c, const char* nonnull 
                         perror_tok(p, &p->tok, "bad substitution: no closing '}'");
                 size_t inner_len = (size_t)((close - 1) - (s + 2));
                 word_part* nonnull part = cw_emit(c, WE_PARAM);
-                part->u.param.text = arena_strndup(p->a, s + 2, inner_len);
-                part->u.param.len = inner_len;
+                char* nonnull text = arena_strndup(p->a, s + 2, inner_len);
                 SH_PARAM_REF pr;
-                sh_param_parse(part->u.param.text, inner_len, &pr);
+                sh_param_parse(text, inner_len, &pr);
                 if (pr.overflow)
-                        perror_tok(p, &p->tok, "bad substitution: ${%s}", part->u.param.text);
-                part->u.param.name = arena_strdup(p->a, pr.name);
-                if (pr.has_sub)
-                        part->u.param.sub = arena_strdup(p->a, pr.sub);
+                        perror_tok(p, &p->tok, "bad substitution: ${%s}", text);
+                char op[3] = {0};
+                size_t ai = sh_param_op(text, inner_len, pr.op_start, op);
+                int op_pos = pr.op_start < inner_len;
+                int names = pr.indirect && !pr.has_sub && op_pos && pr.op_start + 1 == inner_len &&
+                            (text[pr.op_start] == '@' || text[pr.op_start] == '*');
+                int bad = inner_len == 0 || !pr.name[0] || (op_pos && !op[0] && !names) ||
+                          (pr.length && op_pos);
+                param_op pop = POP_NONE;
+                unsigned at_char = 0;
+                if (names) {
+                        pop = text[pr.op_start] == '@' ? POP_NAMES_AT : POP_NAMES_STAR;
+                } else if (!bad && op[0]) {
+                        if (!strcmp(op, ":-"))
+                                pop = POP_DEFAULT_COLON;
+                        else if (!strcmp(op, "-"))
+                                pop = POP_DEFAULT;
+                        else if (!strcmp(op, ":="))
+                                pop = POP_ASSIGN_COLON;
+                        else if (!strcmp(op, "="))
+                                pop = POP_ASSIGN;
+                        else if (!strcmp(op, ":?"))
+                                pop = POP_ERROR_COLON;
+                        else if (!strcmp(op, "?"))
+                                pop = POP_ERROR;
+                        else if (!strcmp(op, ":+"))
+                                pop = POP_ALT_COLON;
+                        else if (!strcmp(op, "+"))
+                                pop = POP_ALT;
+                        else if (!strcmp(op, "##"))
+                                pop = POP_STRIP_PREFIX_LONG;
+                        else if (!strcmp(op, "#"))
+                                pop = POP_STRIP_PREFIX;
+                        else if (!strcmp(op, "%%"))
+                                pop = POP_STRIP_SUFFIX_LONG;
+                        else if (!strcmp(op, "%"))
+                                pop = POP_STRIP_SUFFIX;
+                        else if (!strcmp(op, "//"))
+                                pop = POP_SUBST_ALL;
+                        else if (!strcmp(op, "/#"))
+                                pop = POP_SUBST_PREFIX;
+                        else if (!strcmp(op, "/%"))
+                                pop = POP_SUBST_SUFFIX;
+                        else if (!strcmp(op, "/"))
+                                pop = POP_SUBST;
+                        else if (!strcmp(op, ":"))
+                                pop = POP_SLICE;
+                        else if (!strcmp(op, "^^"))
+                                pop = POP_UPPER_ALL;
+                        else if (!strcmp(op, "^"))
+                                pop = POP_UPPER_1;
+                        else if (!strcmp(op, ",,"))
+                                pop = POP_LOWER_ALL;
+                        else if (!strcmp(op, ","))
+                                pop = POP_LOWER_1;
+                        else if (op[0] == '@') {
+                                pop = POP_AT_TRANSFORM;
+                                at_char = (unsigned char)op[1];
+                        } else
+                                bad = 1;
+                }
+                if (bad) {
+                        part->u.param.op = POP_BAD;
+                        part->u.param.target = text;
+                        part->u.param.u.word = NULL;
+                        return close;
+                }
+                part->u.param.op = pop;
+                part->u.param.has_sub = (unsigned)pr.has_sub;
                 part->u.param.length = (unsigned)pr.length;
                 part->u.param.indirect = (unsigned)pr.indirect;
-                part->u.param.op_start = pr.op_start;
-                part->u.param.arg_start = pr.arg_start;
-                {
-                        char op[3];
-                        size_t ai = sh_param_op(part->u.param.text, inner_len, pr.op_start, op);
-                        if (op[0]) {
-                                part->u.param.arg_start = ai;
-                                const char* nonnull arg = part->u.param.text + ai;
-                                size_t arglen = inner_len - ai;
-                                int wflags = WCF_TILDE | WCF_PROCSUB | WCF_PARAM_ARG;
-                                /* inside double quotes single quotes stay literal
-                                 * in a ${...} word, but not in a pattern or the
-                                 * '?' error message (bash keeps them in - = +) */
-                                char which = (op[0] == ':' && op[1]) ? op[1] : op[0];
-                                if (c->in_dq && strchr("-=+", which))
-                                        wflags |= WCF_PARAM_DQWORD;
-                                if (op[0] == '/') {
-                                        size_t split = SIZE_MAX;
-                                        int depth2 = 0;
-                                        const char* nonnull aend = arg + arglen;
-                                        for (const char* nullable t = arg; t < aend;) {
-                                                char ch2 = *t;
-                                                if (ch2 == '\\' && t + 1 < aend) {
-                                                        t += 2;
-                                                        continue;
-                                                }
-                                                if (ch2 == '\'') {
-                                                        t = scan_skip_sq(t, aend);
-                                                        continue;
-                                                }
-                                                if (ch2 == '"') {
-                                                        t = scan_skip_dq(t, aend);
-                                                        continue;
-                                                }
-                                                if (ch2 == '`') {
-                                                        t = scan_skip_bt(t, aend);
-                                                        continue;
-                                                }
-                                                if (ch2 == '$') {
-                                                        const char* nonnull q2 = scan_skip_dollar(t, aend);
-                                                        if (q2 > t) {
-                                                                t = q2;
-                                                                continue;
-                                                        }
-                                                }
-                                                if (ch2 == '[') {
-                                                        depth2++;
-                                                } else if (ch2 == ']') {
-                                                        depth2--;
-                                                } else if (ch2 == '/' && depth2 == 0) {
-                                                        split = (size_t)(t - arg);
-                                                        break;
-                                                }
-                                                t++;
-                                        }
-                                        size_t plen = split == SIZE_MAX ? arglen : split;
-                                        part->u.param.argword =
-                                            compile_word(p, arg, plen, WCF_TILDE | WCF_PROCSUB | WCF_PARAM_ARG);
-                                        if (split != SIZE_MAX)
-                                                part->u.param.replword = compile_word(
-                                                    p, arg + split + 1, arglen - split - 1,
-                                                    WCF_TILDE | WCF_PROCSUB | WCF_REPL);
-                                } else if (param_op_takes_word(op)) {
-                                        part->u.param.argword = compile_word(p, arg, arglen, wflags);
+                part->u.param.at_char = at_char;
+                if (pr.has_sub) {
+                        size_t nl = strlen(pr.name);
+                        size_t sl = strlen(pr.sub);
+                        char* nonnull t = arena_alloc(p->a, nl + 1 + sl + 1);
+                        memcpy(t, pr.name, nl + 1);
+                        memcpy(t + nl + 1, pr.sub, sl + 1);
+                        part->u.param.target = t;
+                } else {
+                        part->u.param.target = arena_strdup(p->a, pr.name);
+                }
+                part->u.param.u.word = NULL;
+                if (op[0]) {
+                        const char* nonnull arg = text + ai;
+                        size_t arglen = inner_len - ai;
+                        int wflags = WCF_TILDE | WCF_PROCSUB | WCF_PARAM_ARG;
+                        /* inside double quotes single quotes stay literal
+                         * in a ${...} word, but not in a pattern or the
+                         * '?' error message (bash keeps them in - = +) */
+                        char which = (op[0] == ':' && op[1]) ? op[1] : op[0];
+                        if (c->in_dq && strchr("-=+", which))
+                                wflags |= WCF_PARAM_DQWORD;
+                        if (pop == POP_SLICE) {
+                                int colon = sh_param_slice_colon(text, inner_len, ai);
+                                param_slice* nonnull sl = arena_alloc(p->a, sizeof(*sl));
+                                if (colon < 0) {
+                                        sl->off = arena_strndup(p->a, arg, arglen);
+                                        sl->len = NULL;
+                                } else {
+                                        sl->off = arena_strndup(p->a, arg, (size_t)colon - ai);
+                                        sl->len = arena_strndup(p->a, text + colon + 1,
+                                                                inner_len - (size_t)colon - 1);
                                 }
+                                part->u.param.u.slice = sl;
+                        } else if (op[0] == '/') {
+                                size_t split = SIZE_MAX;
+                                int depth2 = 0;
+                                const char* nonnull aend = arg + arglen;
+                                for (const char* nullable t = arg; t < aend;) {
+                                        char ch2 = *t;
+                                        if (ch2 == '\\' && t + 1 < aend) {
+                                                t += 2;
+                                                continue;
+                                        }
+                                        if (ch2 == '\'') {
+                                                t = scan_skip_sq(t, aend);
+                                                continue;
+                                        }
+                                        if (ch2 == '"') {
+                                                t = scan_skip_dq(t, aend);
+                                                continue;
+                                        }
+                                        if (ch2 == '`') {
+                                                t = scan_skip_bt(t, aend);
+                                                continue;
+                                        }
+                                        if (ch2 == '$') {
+                                                const char* nonnull q2 = scan_skip_dollar(t, aend);
+                                                if (q2 > t) {
+                                                        t = q2;
+                                                        continue;
+                                                }
+                                        }
+                                        if (ch2 == '[') {
+                                                depth2++;
+                                        } else if (ch2 == ']') {
+                                                depth2--;
+                                        } else if (ch2 == '/' && depth2 == 0) {
+                                                split = (size_t)(t - arg);
+                                                break;
+                                        }
+                                        t++;
+                                }
+                                size_t plen = split == SIZE_MAX ? arglen : split;
+                                param_subst* nonnull ps = arena_alloc(p->a, sizeof(*ps));
+                                ps->pat = compile_word(p, arg, plen, WCF_TILDE | WCF_PROCSUB | WCF_PARAM_ARG);
+                                ps->repl = split == SIZE_MAX
+                                               ? NULL
+                                               : compile_word(p, arg + split + 1, arglen - split - 1,
+                                                              WCF_TILDE | WCF_PROCSUB | WCF_REPL);
+                                part->u.param.u.subst = ps;
+                        } else if (param_op_takes_word(op)) {
+                                if ((op[0] == '^' || op[0] == ',') && arglen == 0)
+                                        part->u.param.u.word = NULL;
+                                else
+                                        part->u.param.u.word = compile_word(p, arg, arglen, wflags);
                         }
                 }
                 return close;
@@ -3495,11 +3580,10 @@ static const char* nonnull compile_dollar(cwctx* nonnull c, const char* nonnull 
                         q = s + 2;
                 }
                 word_part* nonnull part = cw_emit(c, WE_PARAM);
-                part->u.param.len = (size_t)(q - (s + 1));
-                part->u.param.text = arena_strndup(p->a, s + 1, part->u.param.len);
-                part->u.param.name = part->u.param.text;
-                part->u.param.op_start = part->u.param.len;
-                part->u.param.arg_start = part->u.param.len;
+                size_t nlen = (size_t)(q - (s + 1));
+                part->u.param.op = POP_NONE;
+                part->u.param.target = arena_strndup(p->a, s + 1, nlen);
+                part->u.param.u.word = NULL;
                 return q;
         }
 

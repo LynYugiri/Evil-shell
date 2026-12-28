@@ -30,7 +30,6 @@ typedef struct exn_frame {
 
 /* immutable function AST; the table entry and active calls share it */
 typedef struct func_body {
-        arena a;
         unsigned refs;
         command* nonnull cmd;
         redirect* nullable redirs;

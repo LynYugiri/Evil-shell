@@ -4,8 +4,10 @@
 
 #include "ast.h"
 
-/* deep-copy a function AST into A (owned strings included) */
-command* nonnull astcopy_command(arena* nonnull a, const command* nonnull c);
-redirect* nullable astcopy_redirects(arena* nonnull a, const redirect* nullable r);
+/* deep-copy a function AST (owned heap allocations) */
+command* nonnull astcopy_command(const command* nonnull c);
+redirect* nullable astcopy_redirects(const redirect* nullable r);
+void astfree_command(command* nullable c);
+void astfree_redirects(redirect* nullable r);
 
 #endif

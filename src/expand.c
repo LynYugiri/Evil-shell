@@ -1169,10 +1169,12 @@ static void append_pval(expctx* nonnull e, pval* nonnull v, int at, int star)
  * full parameter path. */
 static int plain_scalar_lookup(shell* nonnull sh, const word_part* nonnull part, const char** nonnull out)
 {
-        if (!part->u.param.name || !part->u.param.name[0] || part->u.param.sub ||
-            part->u.param.length || part->u.param.indirect || part->u.param.op_start < part->u.param.len)
+        const param* nonnull pp = &part->u.param;
+        if (pp->op != POP_NONE || pp->has_sub || pp->length || pp->indirect)
                 return 0;
-        const char* nonnull name = part->u.param.name;
+        const char* nonnull name = pp->target;
+        if (!name[0])
+                return 0;
         unsigned char c0 = (unsigned char)name[0];
         int alpha0 = (c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || c0 == '_';
         if (!alpha0)
@@ -1198,59 +1200,17 @@ static int plain_scalar_lookup(shell* nonnull sh, const word_part* nonnull part,
         return 1;
 }
 
-static void check_nounset(expctx* nonnull e, const char* nonnull name, const char* nullable inner, size_t n,
-                          size_t op_start, pval* nonnull v, int at, int star);
+static void check_nounset(expctx* nonnull e, const char* nonnull name, param_op op,
+                          pval* nonnull v, int at, int star);
 
-static int top_level_colon(const char* nonnull s, size_t n, size_t from)
+static char* nonnull oparg_string(expctx* nonnull e, const word* nullable argword)
 {
-        int depth = 0;
-        int ternary = 0;
-        size_t i = from;
-        while (i < n) {
-                char c = s[i];
-                if (c == '\\' && i + 1 < n) {
-                        i += 2;
-                        continue;
-                }
-                if (c == '\'' || c == '"') {
-                        const char* nonnull q = (c == '\'') ? scan_skip_sq(s + i, s + n) : scan_skip_dq(s + i, s + n);
-                        i = (size_t)(q - s);
-                        continue;
-                }
-                if (c == '$' && i + 1 < n) {
-                        const char* nonnull q = scan_skip_dollar(s + i, s + n);
-                        i = (size_t)(q - s);
-                        continue;
-                }
-                if (c == '[') {
-                        depth++;
-                } else if (c == ']') {
-                        depth--;
-                } else if (c == '?' && depth == 0) {
-                        ternary++;
-                } else if (c == ':' && depth == 0) {
-                        if (ternary > 0)
-                                ternary--; /* the colon of a ?: pair */
-                        else
-                                return (int)i;
-                }
-                i++;
-        }
-        return -1;
-}
-
-static char* nonnull oparg_string(expctx* nonnull e, const word* nullable argword, const char* nonnull fallback, size_t n)
-{
-        (void)fallback;
-        (void)n;
         return expand_word_to_string_ir(e->sh, argword);
 }
 
-static char* nonnull oparg_pattern(expctx* nonnull e, const word* nullable argword, const char* nonnull fallback, size_t n,
+static char* nonnull oparg_pattern(expctx* nonnull e, const word* nullable argword,
                                    unsigned char* nonnull* nonnull q)
 {
-        (void)fallback;
-        (void)n;
         return expand_pattern_word(e->sh, argword, q);
 }
 
@@ -1849,23 +1809,26 @@ char* nonnull sh_prompt_expand(shell* nonnull sh, const char* nonnull s)
 
 static void expand_parts(expctx* nonnull e, const word_part* nullable parts);
 
-static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull inner, size_t n,
-                      const word* nullable argword, const word* nullable replword, pval* nonnull v,
+static void apply_ops(expctx* nonnull e, pref* nonnull r, const param* nonnull pp, pval* nonnull v,
                       int* nonnull at, int* nonnull star, int* nonnull emitted)
 {
         shell* nonnull sh = e->sh;
-        char op[3] = {0};
-        size_t i = sh_param_op(inner, n, r->op_start, op);
-        if (!op[0])
+        param_op op = pp->op;
+        if (op == POP_NONE || op == POP_NAMES_AT || op == POP_NAMES_STAR)
                 return;
-        r->arg_start = i;
 
-        if (op[0] == '-' || op[0] == '+' || op[0] == '=' || op[0] == '?' ||
-            (op[0] == ':' && op[1] && strchr("-=?+", op[1]))) {
-                char which = op[op[1] ? 1 : 0];
+        if (op == POP_DEFAULT || op == POP_DEFAULT_COLON || op == POP_ASSIGN || op == POP_ASSIGN_COLON ||
+            op == POP_ERROR || op == POP_ERROR_COLON || op == POP_ALT || op == POP_ALT_COLON) {
+                int colon = op == POP_DEFAULT_COLON || op == POP_ASSIGN_COLON || op == POP_ERROR_COLON ||
+                            op == POP_ALT_COLON;
+                char which = (op == POP_DEFAULT || op == POP_DEFAULT_COLON) ? '-'
+                             : (op == POP_ASSIGN || op == POP_ASSIGN_COLON) ? '='
+                             : (op == POP_ERROR || op == POP_ERROR_COLON)  ? '?'
+                                                                          : '+';
+                const word* nullable argword = pp->u.word;
                 int null = pval_null(v);
                 int unset = v->n == 0;
-                int test = op[0] == ':' ? null : unset;
+                int test = colon ? null : unset;
                 if (which == '-' || which == '+') {
                         int use_word = (which == '-') ? test : !test;
                         if (use_word) {
@@ -1895,7 +1858,7 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                 }
                 if (which == '=') {
                         if (test) {
-                                char* nonnull w = oparg_string(e, argword, inner + i, n - i);
+                                char* nonnull w = oparg_string(e, argword);
                                 assign_named(sh, r, w);
                                 pval_free(v);
                                 pval_push(v, w);
@@ -1904,7 +1867,7 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                         }
                 } else { /* ? */
                         if (test) {
-                                char* nonnull w = oparg_string(e, argword, inner + i, n - i);
+                                char* nonnull w = oparg_string(e, argword);
                                 if (*w)
                                         sh_error(sh, 1, "%s: %s", r->name, w);
                                 else
@@ -1915,11 +1878,12 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                 return;
         }
 
-        if (!strcmp(op, "#") || !strcmp(op, "##") || !strcmp(op, "%") || !strcmp(op, "%%")) {
+        if (op == POP_STRIP_PREFIX || op == POP_STRIP_PREFIX_LONG || op == POP_STRIP_SUFFIX ||
+            op == POP_STRIP_SUFFIX_LONG) {
                 unsigned char* nullable q = NULL;
-                char* nonnull pat = oparg_pattern(e, argword, inner + i, n - i, &q);
-                int longest = op[1] != 0;
-                int is_prefix = op[0] == '#';
+                char* nonnull pat = oparg_pattern(e, pp->u.word, &q);
+                int longest = op == POP_STRIP_PREFIX_LONG || op == POP_STRIP_SUFFIX_LONG;
+                int is_prefix = op == POP_STRIP_PREFIX || op == POP_STRIP_PREFIX_LONG;
                 for (size_t k = 0; k < v->n; k++) {
                         if (is_prefix)
                                 remove_prefix(sh, &v->v[k], pat, q, longest);
@@ -1931,24 +1895,25 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                 return;
         }
 
-        if (op[0] == '/') {
+        if (op == POP_SUBST || op == POP_SUBST_ALL || op == POP_SUBST_PREFIX || op == POP_SUBST_SUFFIX) {
                 unsigned char* nullable q = NULL;
                 unsigned char* nullable rq = NULL;
                 char* nonnull pat;
                 char* nonnull repl;
-                pat = expand_pattern_word(sh, argword, &q);
-                repl = replword ? expand_pattern_word(sh, replword, &rq) : xstrdup("");
+                const param_subst* nonnull ps = pp->u.subst;
+                pat = expand_pattern_word(sh, ps->pat, &q);
+                repl = ps->repl ? expand_pattern_word(sh, ps->repl, &rq) : xstrdup("");
                 int expand = sh->shopts.patsub_replacement;
                 if (expand) {
                         char* nonnull prep = patsub_prepare_repl(repl, rq);
                         free(repl);
                         repl = prep;
                 }
-                int global = op[1] == '/';
+                int global = op == POP_SUBST_ALL;
                 int mode = 0;
-                if (op[1] == '#')
+                if (op == POP_SUBST_PREFIX)
                         mode = 1;
-                else if (op[1] == '%')
+                else if (op == POP_SUBST_SUFFIX)
                         mode = 2;
                 for (size_t k = 0; k < v->n; k++)
                         replace_pat(sh, &v->v[k], pat, q, repl, expand ? NULL : rq, expand, global, mode);
@@ -1959,31 +1924,27 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                 return;
         }
 
-        if (op[0] == ':') {
+        if (op == POP_SLICE) {
                 /* substring: offset[:length] */
-                int colon = top_level_colon(inner, n, i);
-                char* nonnull offtxt = colon < 0 ? xstrndup(inner + i, n - i) : xstrndup(inner + i, (size_t)colon - i);
-                char* nullable lentxt = colon < 0 ? NULL : xstrndup(inner + colon + 1, n - colon - 1);
+                const char* nonnull offtxt = pp->u.slice->off;
+                const char* nullable lentxt = pp->u.slice->len;
                 int err = 0;
-                char* nonnull offexp = expand_text_needs_pass(offtxt) ? expand_to_string(sh, offtxt) : offtxt;
-                intmax_t off = arith_eval(sh, offexp, &err);
-                if (offexp != offtxt)
-                        free(offexp);
+                char* nullable offexp = expand_text_needs_pass(offtxt) ? expand_to_string(sh, offtxt) : NULL;
+                intmax_t off = arith_eval(sh, offexp ? offexp : offtxt, &err);
+                free(offexp);
                 if (err)
                         sh_error(sh, 1, "arithmetic syntax error in substring offset: %s", offtxt);
                 intmax_t llen = -1;
                 int has_len = 0;
                 if (lentxt) {
-                        char* nonnull lenexp = expand_text_needs_pass(lentxt) ? expand_to_string(sh, lentxt) : lentxt;
-                        llen = arith_eval(sh, lenexp, &err);
-                        if (lenexp != lentxt)
-                                free(lenexp);
+                        char* nullable lenexp =
+                            expand_text_needs_pass(lentxt) ? expand_to_string(sh, lentxt) : NULL;
+                        llen = arith_eval(sh, lenexp ? lenexp : lentxt, &err);
+                        free(lenexp);
                         has_len = 1;
                         if (err)
                                 sh_error(sh, 1, "arithmetic syntax error in substring length: %s", lentxt);
                 }
-                free(offtxt);
-                free(lentxt);
 
                 int positional = (!strcmp(r->name, "@") || !strcmp(r->name, "*")) && !r->has_sub;
                 if (positional) {
@@ -2112,14 +2073,14 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                 return;
         }
 
-        if (op[0] == '^' || op[0] == ',') {
-                int upper = op[0] == '^';
-                int all = op[1] != 0;
+        if (op == POP_UPPER_1 || op == POP_UPPER_ALL || op == POP_LOWER_1 || op == POP_LOWER_ALL) {
+                int upper = op == POP_UPPER_1 || op == POP_UPPER_ALL;
+                int all = op == POP_UPPER_ALL || op == POP_LOWER_ALL;
                 const char* nonnull pat = "?";
                 unsigned char* nullable q = NULL;
                 char* nullable patalloc = NULL;
-                if (i < n) {
-                        patalloc = oparg_pattern(e, argword, inner + i, n - i, &q);
+                if (pp->u.word) {
+                        patalloc = oparg_pattern(e, pp->u.word, &q);
                         pat = patalloc;
                 }
                 for (size_t k = 0; k < v->n; k++) {
@@ -2164,13 +2125,14 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                 return;
         }
 
-        if (op[0] == '@') {
+        if (op == POP_AT_TRANSFORM) {
+                char t = (char)pp->at_char;
                 int is_at = *at != 0;
                 int is_star = *star != 0;
                 int positional = !r->has_sub && (!strcmp(r->name, "@") || !strcmp(r->name, "*"));
-                if (positional && (op[1] == 'A' || op[1] == 'K' || op[1] == 'k')) {
+                if (positional && (t == 'A' || t == 'K' || t == 'k')) {
                         pval_free(v);
-                        if (op[1] == 'A') {
+                        if (t == 'A') {
                                 strbuf b;
                                 sb_init(&b);
                                 if (sh->cf.argc > 0) {
@@ -2208,7 +2170,7 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                 var* nullable vv = var_find(sh->scope, r->name);
                 int arr_all = r->has_sub && (!strcmp(r->sub, "@") || !strcmp(r->sub, "*")) && vv &&
                               (vv->attrs & (V_ARRAY | V_ASSOC));
-                if (op[1] == 'a') {
+                if (t == 'a') {
                         if (arr_all) {
                                 size_t cnt = (vv->attrs & V_ASSOC) ? vv->assoc_len
                                                                    : var_array_count(vv);
@@ -2224,10 +2186,10 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                         pval_push_owned(v, res);
                         return;
                 }
-                if (op[1] == 'K' || op[1] == 'k') {
+                if (t == 'K' || t == 'k') {
                         if (arr_all) {
                                 pval_free(v);
-                                if (op[1] == 'K') {
+                                if (t == 'K') {
                                         pval_push_owned(v, param_kv(vv));
                                 } else if (vv->attrs & V_ASSOC) {
                                         for (size_t k = 0; k < vv->assoc_len; k++) {
@@ -2255,7 +2217,7 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                         *at = *star = 0;
                         return;
                 }
-                if (op[1] == 'A') {
+                if (t == 'A') {
                         if (arr_all) {
                                 char* nonnull attrs = attr_letters(vv);
                                 char* nonnull val = array_assign_value(vv);
@@ -2292,7 +2254,7 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                         *at = *star = 0;
                         return;
                 }
-                if (op[1] == 'P') {
+                if (t == 'P') {
                         char* nonnull res = sh_prompt_expand(sh, vv && vv->value ? vv->value : "");
                         pval_free(v);
                         pval_push_owned(v, res);
@@ -2300,12 +2262,28 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                 }
                 /* an invalid transform only errors when the parameter has a
                  * value (bash: `${unset@Z}` is silently empty) */
-                if (v->n > 0 && !strchr("QEUuL", op[1]))
-                        sh_expand_error(sh, 1, "bad substitution: ${%s}", inner);
+                if (v->n > 0 && !strchr("QEUuL", t)) {
+                        strbuf b;
+                        sb_init(&b);
+                        if (pp->indirect)
+                                sb_putc(&b, '!');
+                        const char* nonnull nm = pp->target;
+                        sb_puts(&b, nm);
+                        if (pp->has_sub) {
+                                sb_putc(&b, '[');
+                                sb_puts(&b, nm + strlen(nm) + 1);
+                                sb_putc(&b, ']');
+                        }
+                        sb_puts(&b, "@");
+                        sb_putc(&b, t);
+                        char* nonnull bad = sb_finish(&b);
+                        sh_expand_error(sh, 1, "bad substitution: ${%s}", bad);
+                        free(bad);
+                }
                 for (size_t k = 0; k < v->n; k++) {
                         char* nonnull s = v->v[k];
                         char* nullable ns = NULL;
-                        switch (op[1]) {
+                        switch (t) {
                         case 'Q': {
                                 int ctrl = 0;
                                 for (const char* nonnull sp = s; *sp; sp++)
@@ -2355,39 +2333,24 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
 
 /* expand a compiled ${...} part: the argument word comes from the IR */
 /* set -u: error on unset parameter unless an operator supplies a default */
-static void check_nounset(expctx* nonnull e, const char* nonnull name, const char* nullable inner, size_t n,
-                          size_t op_start, pval* nonnull v, int at, int star)
+static void check_nounset(expctx* nonnull e, const char* nonnull name, param_op op,
+                          pval* nonnull v, int at, int star)
 {
         if (!e->sh->opts.nounset || v->n > 0 || at || star)
                 return;
-        char op[3] = {0};
-        if (inner)
-                sh_param_op(inner, n, op_start, op);
-        if (op[0] == '-' || op[0] == '=' || op[0] == '+' || (op[0] == ':' && op[1]))
+        if (op == POP_DEFAULT || op == POP_DEFAULT_COLON || op == POP_ASSIGN || op == POP_ASSIGN_COLON ||
+            op == POP_ALT || op == POP_ALT_COLON || op == POP_ERROR_COLON)
                 return;
         sh_error(e->sh, 1, "%s: unbound variable", name);
 }
 
-static int expand_ref(expctx* nonnull e, pref* nonnull r, const char* nonnull inner, size_t n, pval* nonnull v,
+static int expand_ref(expctx* nonnull e, pref* nonnull r, pval* nonnull v,
                       int* nonnull at, int* nonnull star)
 {
         shell* nonnull sh = e->sh;
         *at = *star = 0;
         memset(v, 0, sizeof(*v));
         v->a = sh_scratch_arena(sh);
-        if (r->op_start < n) {
-                char opx[3];
-                sh_param_op(inner, n, r->op_start, opx);
-                /* ${!prefix*} / ${!prefix@}: name listing, not an operator */
-                int names = r->indirect && !r->has_sub && r->op_start + 1 == n &&
-                            (inner[r->op_start] == '@' || inner[r->op_start] == '*');
-                if (!opx[0] && !names)
-                        sh_expand_error(sh, 1, "bad substitution: ${%s}", inner);
-                /* a length expression must end at the closing brace;
-                 * `${#%}` and `${#x#y}` are errors, `${##x}` is not a length */
-                if (r->length)
-                        sh_expand_error(sh, 1, "bad substitution: ${%s}", inner);
-        }
         char* nullable indirect_name = NULL;
 
         if (r->indirect) {
@@ -2420,13 +2383,11 @@ static int expand_ref(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                         pval_free(&keys);
                         return 1;
                 }
-                if (!r->has_sub && r->op_start < n &&
-                    (inner[r->op_start] == '@' || inner[r->op_start] == '*') &&
-                    r->op_start + 1 == n) {
+                if (r->op == POP_NAMES_AT || r->op == POP_NAMES_STAR) {
                         pval names = {0};
                         names.a = sh_scratch_arena(sh);
                         collect_prefix_names(sh, r->name, &names);
-                        *at = inner[r->op_start] == '@';
+                        *at = r->op == POP_NAMES_AT;
                         *star = !*at;
                         append_pval(e, &names, *at, *star);
                         pval_free(&names);
@@ -2475,7 +2436,7 @@ static int expand_ref(expctx* nonnull e, pref* nonnull r, const char* nonnull in
 
         const char* nullable name = indirect_name ? indirect_name : r->name;
         *v = get_named(sh, name, r->has_sub ? r->sub : NULL, at, star);
-        check_nounset(e, name, inner, n, r->op_start, v, *at, *star);
+        check_nounset(e, name, r->op, v, *at, *star);
 
         if (r->length) {
                 char lbuf[24];
@@ -2508,10 +2469,13 @@ static void copy_into(char* nonnull dst, size_t cap, const char* nonnull src)
 
 static void expand_param_part(expctx* nonnull e, const word_part* nonnull part)
 {
-        if (part->u.param.len == 0)
-                sh_expand_error(e->sh, 1, "bad substitution: ${}");
-        if (!part->u.param.name || !part->u.param.name[0])
-                sh_expand_error(e->sh, 1, "bad substitution: ${%s}", part->u.param.text);
+        const param* nonnull pp = &part->u.param;
+        if (pp->op == POP_BAD)
+                sh_expand_error(e->sh, 1, "bad substitution: ${%s}", pp->target);
+        const char* nonnull name = pp->target;
+        if (!name[0])
+                sh_expand_error(e->sh, 1, "bad substitution: ${%s}", name);
+        const char* nullable sub = pp->has_sub ? name + strlen(name) + 1 : NULL;
         const char* nullable sval = NULL;
         if (plain_scalar_lookup(e->sh, part, &sval)) {
                 xf_puts(e->xf, sval, e->in_dq);
@@ -2521,25 +2485,22 @@ static void expand_param_part(expctx* nonnull e, const word_part* nonnull part)
         }
         pref r;
         memset(&r, 0, sizeof(r));
-        if (part->u.param.name)
-                copy_into(r.name, sizeof(r.name), part->u.param.name);
-        if (part->u.param.sub) {
-                copy_into(r.sub, sizeof(r.sub), part->u.param.sub);
+        r.op = pp->op;
+        copy_into(r.name, sizeof(r.name), name);
+        if (sub) {
+                copy_into(r.sub, sizeof(r.sub), sub);
                 r.has_sub = 1;
         }
-        r.length = (int)part->u.param.length;
-        r.indirect = (int)part->u.param.indirect;
-        r.op_start = part->u.param.op_start;
-        r.arg_start = part->u.param.arg_start;
+        r.length = (int)pp->length;
+        r.indirect = (int)pp->indirect;
 
         int at = 0, star = 0;
         pval v = {0};
         v.a = sh_scratch_arena(e->sh);
-        if (expand_ref(e, &r, part->u.param.text, part->u.param.len, &v, &at, &star))
+        if (expand_ref(e, &r, &v, &at, &star))
                 return;
         int emitted = 0;
-        apply_ops(e, &r, part->u.param.text, part->u.param.len, part->u.param.argword,
-                  part->u.param.replword, &v, &at, &star, &emitted);
+        apply_ops(e, &r, pp, &v, &at, &star, &emitted);
         if (!emitted)
                 append_pval(e, &v, at, star);
         pval_free(&v);
@@ -3571,15 +3532,14 @@ char* nonnull expand_word_to_string_ir(shell* nonnull sh, const word* nullable w
         if (!w->parts->next && w->parts->type == WE_PARAM) {
                 /* plain ${name}: skip the field machinery entirely */
                 const word_part* nonnull p = w->parts;
-                const char* nonnull nm = p->u.param.name;
-                if (p->u.param.len && nm && nm[0] && !p->u.param.sub && !p->u.param.length &&
-                    !p->u.param.indirect && p->u.param.op_start >= p->u.param.len &&
-                    strcmp(nm, "@") && strcmp(nm, "*")) {
+                const param* nonnull pp = &p->u.param;
+                const char* nonnull nm = pp->target;
+                if (pp->op == POP_NONE && nm[0] && !pp->has_sub && !pp->length &&
+                    !pp->indirect && strcmp(nm, "@") && strcmp(nm, "*")) {
                         int at, star;
                         pval v = get_named(sh, nm, NULL, &at, &star);
                         expctx e = {.sh = sh};
-                        check_nounset(&e, nm, p->u.param.text, p->u.param.len,
-                                      p->u.param.op_start, &v, at, star);
+                        check_nounset(&e, nm, pp->op, &v, at, star);
                         char* nonnull r;
                         if (v.n == 1 && !v.a) { /* own the string: hand it over */
                                 r = v.v[0];

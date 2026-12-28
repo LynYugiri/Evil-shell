@@ -118,6 +118,45 @@ void sh_param_parse(const char* nonnull s, size_t n, SH_PARAM_REF* nonnull r)
         r->arg_start = n;
 }
 
+int sh_param_slice_colon(const char* nonnull s, size_t n, size_t from)
+{
+        int depth = 0;
+        int ternary = 0;
+        size_t i = from;
+        while (i < n) {
+                char c = s[i];
+                if (c == '\\' && i + 1 < n) {
+                        i += 2;
+                        continue;
+                }
+                if (c == '\'' || c == '"') {
+                        const char* nonnull q = (c == '\'') ? scan_skip_sq(s + i, s + n)
+                                                           : scan_skip_dq(s + i, s + n);
+                        i = (size_t)(q - s);
+                        continue;
+                }
+                if (c == '$' && i + 1 < n) {
+                        const char* nonnull q = scan_skip_dollar(s + i, s + n);
+                        i = (size_t)(q - s);
+                        continue;
+                }
+                if (c == '[') {
+                        depth++;
+                } else if (c == ']') {
+                        depth--;
+                } else if (c == '?' && depth == 0) {
+                        ternary++;
+                } else if (c == ':' && depth == 0) {
+                        if (ternary > 0)
+                                ternary--; /* the colon of a ?: pair */
+                        else
+                                return (int)i;
+                }
+                i++;
+        }
+        return -1;
+}
+
 size_t sh_param_op(const char* nonnull inner, size_t n, size_t op_start, char op[nonnull 3])
 {
         size_t i = op_start;

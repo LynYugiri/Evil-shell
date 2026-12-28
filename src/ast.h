@@ -25,6 +25,59 @@ typedef enum {
         WE_TILDE,    /* ~ / ~user */
 } we_type;
 
+typedef enum {
+        POP_NONE,
+        POP_BAD,
+        POP_DEFAULT,
+        POP_DEFAULT_COLON,
+        POP_ASSIGN,
+        POP_ASSIGN_COLON,
+        POP_ERROR,
+        POP_ERROR_COLON,
+        POP_ALT,
+        POP_ALT_COLON,
+        POP_STRIP_PREFIX,
+        POP_STRIP_PREFIX_LONG,
+        POP_STRIP_SUFFIX,
+        POP_STRIP_SUFFIX_LONG,
+        POP_SUBST,
+        POP_SUBST_ALL,
+        POP_SUBST_PREFIX,
+        POP_SUBST_SUFFIX,
+        POP_SLICE,
+        POP_UPPER_1,
+        POP_UPPER_ALL,
+        POP_LOWER_1,
+        POP_LOWER_ALL,
+        POP_AT_TRANSFORM,
+        POP_NAMES_AT,
+        POP_NAMES_STAR,
+} param_op;
+
+typedef struct param_subst {
+        struct word* nullable pat;
+        struct word* nullable repl;
+} param_subst;
+
+typedef struct param_slice {
+        char* nonnull off;
+        char* nullable len;
+} param_slice;
+
+typedef struct param {
+        param_op op;
+        unsigned has_sub : 1;
+        unsigned length : 1;   /* ${#...} */
+        unsigned indirect : 1; /* ${!...} */
+        unsigned at_char : 8;  /* POP_AT_TRANSFORM letter */
+        char* nonnull target;  /* "name" or packed "name\0sub" */
+        union {
+                struct word* nullable word;
+                param_subst* nullable subst;
+                param_slice* nullable slice;
+        } u;
+} param;
+
 typedef struct word_part {
         struct word_part* nullable next;
         we_type type;
@@ -36,18 +89,7 @@ typedef struct word_part {
                         char* nonnull text;
                         size_t len;
                 } lit;
-                struct {
-                        char* nonnull text; /* ${...} inner text (or name for $x) */
-                        size_t len;
-                        char* nonnull name; /* parsed variable name */
-                        char* nullable sub; /* raw subscript or NULL */
-                        size_t op_start;    /* operator offset in text */
-                        size_t arg_start;
-                        struct word* nullable argword;  /* compiled operator argument */
-                        struct word* nullable replword; /* compiled replacement (/ ops) */
-                        unsigned length : 1;            /* ${#...} */
-                        unsigned indirect : 1;          /* ${!...} */
-                } param;
+                param param;
                 struct {
                         char* nonnull text; /* $((...)) inner text */
                         size_t len;

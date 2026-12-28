@@ -2734,10 +2734,9 @@ func_entry* nullable sh_find_function(const shell* nonnull sh, const char* nonnu
 static func_body* nonnull func_body_new(command* nonnull cmd, redirect* nullable redirs)
 {
         func_body* nonnull fb = xmalloc(sizeof(*fb));
-        stinit_size(&fb->a, 64);
         fb->refs = 1;
-        fb->cmd = astcopy_command(&fb->a, cmd);
-        fb->redirs = astcopy_redirects(&fb->a, redirs);
+        fb->cmd = astcopy_command(cmd);
+        fb->redirs = astcopy_redirects(redirs);
         return fb;
 }
 
@@ -2749,7 +2748,8 @@ static void func_body_ref(func_body* nonnull fb)
 static void func_body_unref(func_body* nonnull fb)
 {
         if (--fb->refs == 0) {
-                arena_destroy(&fb->a);
+                astfree_command(fb->cmd);
+                astfree_redirects(fb->redirs);
                 free(fb);
         }
 }
