@@ -5,33 +5,6 @@
 #include "exec.h"
 #include "shell.h"
 
-nodiscard char* nonnull xstrdup(const char* nonnull s)
-{
-        char* nullable p = strdup(s);
-        if (!p)
-                die("out of memory");
-        return p;
-}
-
-nodiscard char* nonnull xstrndup(const char* nonnull s, size_t n)
-{
-        char* nullable p = strndup(s, n);
-        if (!p)
-                die("out of memory");
-        return p;
-}
-
-void die(const char* nonnull fmt, ...)
-{
-        va_list ap;
-        fflush(stdout);
-        fputs("evil: ", stderr);
-        va_start(ap, fmt);
-        vfprintf(stderr, fmt, ap);
-        va_end(ap);
-        fputc('\n', stderr);
-        exit(2);
-}
 
 /* bash prefixes diagnostics with "file: line N: " */
 static void error_prefix(int line)
@@ -53,11 +26,6 @@ static void error_prefix(int line)
         }
 }
 
-void sh_error_prefix(void)
-{
-        shell* nullable sh = sh_current();
-        error_prefix(sh ? sh->ps.current_line : 0);
-}
 
 static void warn_common(int line, const char* nonnull fmt, va_list ap)
 {
@@ -80,76 +48,6 @@ static void warn_common(int line, const char* nonnull fmt, va_list ap)
         free(buf);
 }
 
-void warnx_(const char* nonnull fmt, ...)
-{
-        va_list ap;
-        va_start(ap, fmt);
-        warn_common(0, fmt, ap);
-        va_end(ap);
-}
-
-/* like warnx_ but with an explicit line instead of the current one */
-void warnx_at_(int line, const char* nonnull fmt, ...)
-{
-        va_list ap;
-        va_start(ap, fmt);
-        warn_common(line, fmt, ap);
-        va_end(ap);
-}
-
-/* ---- arena (memm-backed) ---- */
-
-void arena_init(arena* nonnull a)
-{
-        stinit(a);
-}
-
-nodiscard void* nonnull arena_alloc(arena* nonnull a, size_t n)
-{
-        return stalignalloc(a, n, (uint8_t)_Alignof(max_align_t));
-}
-
-nodiscard char* nonnull arena_strdup(arena* nonnull a, const char* nonnull s)
-{
-        return arena_strndup(a, s, strlen(s));
-}
-
-nodiscard char* nonnull arena_strndup(arena* nonnull a, const char* nonnull s, size_t n)
-{
-        char* nonnull p = stalloc(a, n + 1);
-        memcpy(p, s, n);
-        p[n] = '\0';
-        return p;
-}
-
-void arena_reset(arena* nonnull a)
-{
-        stflush(a);
-}
-
-void arena_destroy(arena* nonnull a)
-{
-        stclear(a);
-}
-
-nodiscard arena_checkpoint arena_save(arena* nonnull a)
-{
-        return stcheckpoint(a);
-}
-
-void arena_restore(arena* nonnull a, arena_checkpoint cp)
-{
-        strewind(a, cp);
-}
-
-/* ---- string buffer ---- */
-
-void sb_init(strbuf* nonnull b)
-{
-        b->s = NULL;
-        b->len = 0;
-        b->cap = 0;
-}
 
 static void sb_grow(strbuf* nonnull b, size_t extra)
 {
@@ -168,70 +66,6 @@ static void sb_grow(strbuf* nonnull b, size_t extra)
         b->cap = nc;
 }
 
-void sb_putc(strbuf* nonnull b, int c)
-{
-        sb_grow(b, 1);
-        b->s[b->len++] = (char)c;
-        b->s[b->len] = '\0';
-}
-
-void sb_putn(strbuf* nonnull b, const char* nonnull s, size_t n)
-{
-        sb_grow(b, n);
-        memcpy(b->s + b->len, s, n);
-        b->len += n;
-        b->s[b->len] = '\0';
-}
-
-void sb_puts(strbuf* nonnull b, const char* nonnull s)
-{
-        sb_putn(b, s, strlen(s));
-}
-
-void sb_printf(strbuf* nonnull b, const char* nonnull fmt, ...)
-{
-        va_list ap;
-        va_start(ap, fmt);
-        va_list ap2;
-        va_copy(ap2, ap);
-        int n = vsnprintf(NULL, 0, fmt, ap);
-        va_end(ap);
-        if (n < 0) {
-                va_end(ap2);
-                return;
-        }
-        sb_grow(b, (size_t)n);
-        vsnprintf(b->s + b->len, (size_t)n + 1, fmt, ap2);
-        va_end(ap2);
-        b->len += (size_t)n;
-}
-
-nodiscard char* nonnull sb_finish(strbuf* nonnull b)
-{
-        if (!b->s)
-                return xstrdup("");
-        char* nonnull s = b->s;
-        b->s = NULL;
-        b->len = b->cap = 0;
-        return s;
-}
-
-void sb_free(strbuf* nonnull b)
-{
-        free(b->s);
-        sb_init(b);
-}
-
-/* ---- string vector ---- */
-
-void sv_init(strvec* nonnull sv)
-{
-        sv->v = NULL;
-        sv->len = 0;
-        sv->cap = 0;
-        sv->a = NULL;
-        sv->elems_in_arena = 0;
-}
 
 static void sv_reserve(strvec* nonnull sv, size_t extra)
 {
@@ -253,6 +87,198 @@ static void sv_reserve(strvec* nonnull sv, size_t extra)
         sv->cap = nc;
 }
 
+nodiscard char* nonnull xstrdup(const char* nonnull s)
+{
+        char* nullable p = strdup(s);
+        if (!p)
+                die("out of memory");
+        return p;
+}
+
+
+nodiscard char* nonnull xstrndup(const char* nonnull s, size_t n)
+{
+        char* nullable p = strndup(s, n);
+        if (!p)
+                die("out of memory");
+        return p;
+}
+
+
+void die(const char* nonnull fmt, ...)
+{
+        va_list ap;
+        fflush(stdout);
+        fputs("evil: ", stderr);
+        va_start(ap, fmt);
+        vfprintf(stderr, fmt, ap);
+        va_end(ap);
+        fputc('\n', stderr);
+        exit(2);
+}
+
+
+void sh_error_prefix(void)
+{
+        shell* nullable sh = sh_current();
+        error_prefix(sh ? sh->ps.current_line : 0);
+}
+
+
+void warnx_(const char* nonnull fmt, ...)
+{
+        va_list ap;
+        va_start(ap, fmt);
+        warn_common(0, fmt, ap);
+        va_end(ap);
+}
+
+
+/* like warnx_ but with an explicit line instead of the current one */
+void warnx_at_(int line, const char* nonnull fmt, ...)
+{
+        va_list ap;
+        va_start(ap, fmt);
+        warn_common(line, fmt, ap);
+        va_end(ap);
+}
+
+
+/* ---- arena (memm-backed) ---- */
+
+void arena_init(arena* nonnull a)
+{
+        stinit(a);
+}
+
+
+nodiscard void* nonnull arena_alloc(arena* nonnull a, size_t n)
+{
+        return stalignalloc(a, n, (uint8_t)_Alignof(max_align_t));
+}
+
+
+nodiscard char* nonnull arena_strdup(arena* nonnull a, const char* nonnull s)
+{
+        return arena_strndup(a, s, strlen(s));
+}
+
+
+nodiscard char* nonnull arena_strndup(arena* nonnull a, const char* nonnull s, size_t n)
+{
+        char* nonnull p = stalloc(a, n + 1);
+        memcpy(p, s, n);
+        p[n] = '\0';
+        return p;
+}
+
+
+void arena_reset(arena* nonnull a)
+{
+        stflush(a);
+}
+
+
+void arena_destroy(arena* nonnull a)
+{
+        stclear(a);
+}
+
+
+nodiscard arena_checkpoint arena_save(arena* nonnull a)
+{
+        return stcheckpoint(a);
+}
+
+
+void arena_restore(arena* nonnull a, arena_checkpoint cp)
+{
+        strewind(a, cp);
+}
+
+
+/* ---- string buffer ---- */
+
+void sb_init(strbuf* nonnull b)
+{
+        b->s = NULL;
+        b->len = 0;
+        b->cap = 0;
+}
+
+
+void sb_putc(strbuf* nonnull b, int c)
+{
+        sb_grow(b, 1);
+        b->s[b->len++] = (char)c;
+        b->s[b->len] = '\0';
+}
+
+
+void sb_putn(strbuf* nonnull b, const char* nonnull s, size_t n)
+{
+        sb_grow(b, n);
+        memcpy(b->s + b->len, s, n);
+        b->len += n;
+        b->s[b->len] = '\0';
+}
+
+
+void sb_puts(strbuf* nonnull b, const char* nonnull s)
+{
+        sb_putn(b, s, strlen(s));
+}
+
+
+void sb_printf(strbuf* nonnull b, const char* nonnull fmt, ...)
+{
+        va_list ap;
+        va_start(ap, fmt);
+        va_list ap2;
+        va_copy(ap2, ap);
+        int n = vsnprintf(NULL, 0, fmt, ap);
+        va_end(ap);
+        if (n < 0) {
+                va_end(ap2);
+                return;
+        }
+        sb_grow(b, (size_t)n);
+        vsnprintf(b->s + b->len, (size_t)n + 1, fmt, ap2);
+        va_end(ap2);
+        b->len += (size_t)n;
+}
+
+
+nodiscard char* nonnull sb_finish(strbuf* nonnull b)
+{
+        if (!b->s)
+                return xstrdup("");
+        char* nonnull s = b->s;
+        b->s = NULL;
+        b->len = b->cap = 0;
+        return s;
+}
+
+
+void sb_free(strbuf* nonnull b)
+{
+        free(b->s);
+        sb_init(b);
+}
+
+
+/* ---- string vector ---- */
+
+void sv_init(strvec* nonnull sv)
+{
+        sv->v = NULL;
+        sv->len = 0;
+        sv->cap = 0;
+        sv->a = NULL;
+        sv->elems_in_arena = 0;
+}
+
+
 void sv_push(strvec* nonnull sv, char* nonnull s)
 {
         if (sv->len + 1 >= sv->cap)
@@ -260,6 +286,7 @@ void sv_push(strvec* nonnull sv, char* nonnull s)
         sv->v[sv->len++] = s;
         sv->v[sv->len] = NULL;
 }
+
 
 void sv_free(strvec* nonnull sv)
 {
@@ -270,6 +297,7 @@ void sv_free(strvec* nonnull sv)
                 free(sv->v);
         sv_init(sv);
 }
+
 
 /* ---- multibyte ---- */
 
@@ -287,6 +315,7 @@ nodiscard size_t mb_char_bytes(const char* nonnull s)
         return r;
 }
 
+
 nodiscard size_t mb_str_len(const char* nonnull s)
 {
         size_t n = 0;
@@ -299,6 +328,7 @@ nodiscard size_t mb_str_len(const char* nonnull s)
         return n;
 }
 
+
 nodiscard size_t mb_byte_off(const char* nonnull s, size_t char_idx)
 {
         size_t off = 0;
@@ -306,6 +336,7 @@ nodiscard size_t mb_byte_off(const char* nonnull s, size_t char_idx)
                 off += mb_char_bytes(s + off);
         return off;
 }
+
 
 /* ---- escape decoding ---- */
 
@@ -438,6 +469,7 @@ nodiscard char* nonnull decode_escapes(const char* nonnull s)
         return sb_finish(&b);
 }
 
+
 nodiscard char* nonnull ansi_c_decode(const char* nonnull p, const char* nonnull end, const char* nonnull* nonnull out_end)
 {
         strbuf b;
@@ -520,6 +552,7 @@ nodiscard char* nonnull ansi_c_decode(const char* nonnull p, const char* nonnull
         return sb_finish(&b);
 }
 
+
 nodiscard char* nonnull str_tolower_dup(const char* nonnull s)
 {
         strbuf b;
@@ -549,10 +582,12 @@ nodiscard char* nonnull str_tolower_dup(const char* nonnull s)
         return sb_finish(&b);
 }
 
+
 nodiscard int str_ptr_cmp(const void* nonnull a, const void* nonnull b)
 {
         return strcmp(*(char* const*)a, *(char* const*)b);
 }
+
 
 nodiscard char* nullable path_search_next(const char* nonnull path, const char* nullable* nonnull cursor, const char* nonnull name)
 {
@@ -572,3 +607,4 @@ nodiscard char* nullable path_search_next(const char* nonnull path, const char* 
         sb_puts(&b, name);
         return sb_finish(&b);
 }
+

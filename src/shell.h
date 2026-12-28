@@ -47,11 +47,11 @@ typedef struct func_entry {
 } func_entry;
 
 typedef struct job {
-        int id;                     /* stable job number (slot + 1) */
-        pid_t pid;                  /* process group leader / first pid */
+        int id;    /* stable job number (slot + 1) */
+        pid_t pid; /* process group leader / first pid */
         pid_t pgid;
-        pid_t* nullable pids;       /* pipeline members */
-        int* nullable pstat;        /* wait status per member */
+        pid_t* nullable pids; /* pipeline members */
+        int* nullable pstat;  /* wait status per member */
         unsigned char* nullable pdone;
         unsigned char* nullable pstopped;
         int npids;
@@ -59,11 +59,11 @@ typedef struct job {
         int done;
         int stopped;
         int stop_sig;
-        int changed;                /* state changed since last report */
-        int nohup;                  /* disown -h: never send SIGHUP */
-        int job_control;            /* started with monitor mode */
+        int changed;     /* state changed since last report */
+        int nohup;       /* disown -h: never send SIGHUP */
+        int job_control; /* started with monitor mode */
         int foreground;
-        char* nullable cmd;         /* full rendered command text */
+        char* nullable cmd;            /* full rendered command text */
         char* nullable* nullable pcmd; /* per-member text for jobs -l */
         char* nullable coproc_name;
         struct job* nullable next;
@@ -169,7 +169,7 @@ typedef struct exec_ctx {
         int procsub_n;
         int procsub_cap;
         const command* nullable bc_cmd; /* cached BASH_COMMAND source node */
-        int pipe_amp;      /* |&: dup 2>&1 after command redirections */
+        int pipe_amp;                   /* |&: dup 2>&1 after command redirections */
         /* scratch arena for command-scoped temporaries: the outermost
          * exec_command() checkpoints it, nested calls share it */
         arena scratch;

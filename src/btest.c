@@ -3,57 +3,18 @@
 
 #include "arith.h"
 
+static int mtim_cmp(const struct stat* nonnull a, const struct stat* nonnull b);
+static int t_unary(shell* nonnull sh, int* nonnull errp, const char* nonnull op, const char* nonnull arg);
+static int test_int(const char* nonnull s, intmax_t* nonnull out);
+static int t_binary(shell* nonnull sh, const char* nonnull cmdname, const char* nonnull a, const char* nonnull op,
+                    const char* nonnull b, int* nonnull errp);
+static int t_or(texpr* nonnull t);
+static int t_prim(texpr* nonnull t);
+static int t_not(texpr* nonnull t);
+static int t_and(texpr* nonnull t);
+
 /* one-letter file/string test, shared with [[ ]] (-1: not a test) */
-int sh_file_test(char o, const char* nonnull arg)
-{
-        struct stat st;
-        switch (o) {
-        case 'a':
-        case 'e':
-                return stat(arg, &st) == 0;
-        case 'b':
-                return stat(arg, &st) == 0 && S_ISBLK(st.st_mode);
-        case 'c':
-                return stat(arg, &st) == 0 && S_ISCHR(st.st_mode);
-        case 'd':
-                return stat(arg, &st) == 0 && S_ISDIR(st.st_mode);
-        case 'f':
-                return stat(arg, &st) == 0 && S_ISREG(st.st_mode);
-        case 'g':
-                return stat(arg, &st) == 0 && (st.st_mode & S_ISGID);
-        case 'h':
-        case 'L':
-                return lstat(arg, &st) == 0 && S_ISLNK(st.st_mode);
-        case 'k':
-                return stat(arg, &st) == 0 && (st.st_mode & S_ISVTX);
-        case 'p':
-                return stat(arg, &st) == 0 && S_ISFIFO(st.st_mode);
-        case 'r':
-                return access(arg, R_OK) == 0;
-        case 's':
-                return stat(arg, &st) == 0 && st.st_size > 0;
-        case 'u':
-                return stat(arg, &st) == 0 && (st.st_mode & S_ISUID);
-        case 'w':
-                return access(arg, W_OK) == 0;
-        case 'x':
-                return access(arg, X_OK) == 0;
-        case 'G':
-                return stat(arg, &st) == 0 && st.st_gid == getegid();
-        case 'N':
-                return stat(arg, &st) == 0 && (st.st_mtime > st.st_atime);
-        case 'O':
-                return stat(arg, &st) == 0 && st.st_uid == geteuid();
-        case 'S':
-                return stat(arg, &st) == 0 && S_ISSOCK(st.st_mode);
-        case 'n':
-                return arg[0] != 0;
-        case 'z':
-                return arg[0] == 0;
-        default:
-                return -1;
-        }
-}
+int sh_file_test(char o, const char* nonnull arg);
 
 static int mtim_cmp(const struct stat* nonnull a, const struct stat* nonnull b)
 {
@@ -62,30 +23,6 @@ static int mtim_cmp(const struct stat* nonnull a, const struct stat* nonnull b)
         if (a->st_mtim.tv_nsec != b->st_mtim.tv_nsec)
                 return a->st_mtim.tv_nsec > b->st_mtim.tv_nsec ? 1 : -1;
         return 0;
-}
-
-/* -nt/-ot/-ef for [[ ]] and test(1) (-1: not a file comparison) */
-int sh_file_cmp(const char* nonnull a, const char* nonnull op, const char* nonnull b)
-{
-        if (strcmp(op, "-nt") && strcmp(op, "-ot") && strcmp(op, "-ef"))
-                return -1;
-        struct stat sa, sb;
-        int ha = stat(a, &sa) == 0;
-        int hb = stat(b, &sb) == 0;
-        if (!strcmp(op, "-ef"))
-                return ha && hb && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
-        if (!strcmp(op, "-nt")) {
-                if (!ha)
-                        return 0;
-                if (!hb)
-                        return 1;
-                return mtim_cmp(&sa, &sb) > 0;
-        }
-        if (!hb)
-                return 0;
-        if (!ha)
-                return 1;
-        return mtim_cmp(&sa, &sb) < 0;
 }
 
 static int t_unary(shell* nonnull sh, int* nonnull errp, const char* nonnull op, const char* nonnull arg)
@@ -165,17 +102,6 @@ static int t_binary(shell* nonnull sh, const char* nonnull cmdname, const char* 
         return -1;
 }
 
-typedef struct {
-        shell* nonnull sh;
-        int argc;
-        char* nullable* nonnull argv;
-        int pos;
-        int err;
-        const char* nonnull cmdname;
-} texpr;
-
-static int t_or(texpr* nonnull t);
-
 static int t_prim(texpr* nonnull t)
 {
         if (t->pos >= t->argc)
@@ -247,6 +173,81 @@ static int t_or(texpr* nonnull t)
                 v = v || r;
         }
         return v;
+}
+
+int sh_file_test(char o, const char* nonnull arg)
+{
+        struct stat st;
+        switch (o) {
+        case 'a':
+        case 'e':
+                return stat(arg, &st) == 0;
+        case 'b':
+                return stat(arg, &st) == 0 && S_ISBLK(st.st_mode);
+        case 'c':
+                return stat(arg, &st) == 0 && S_ISCHR(st.st_mode);
+        case 'd':
+                return stat(arg, &st) == 0 && S_ISDIR(st.st_mode);
+        case 'f':
+                return stat(arg, &st) == 0 && S_ISREG(st.st_mode);
+        case 'g':
+                return stat(arg, &st) == 0 && (st.st_mode & S_ISGID);
+        case 'h':
+        case 'L':
+                return lstat(arg, &st) == 0 && S_ISLNK(st.st_mode);
+        case 'k':
+                return stat(arg, &st) == 0 && (st.st_mode & S_ISVTX);
+        case 'p':
+                return stat(arg, &st) == 0 && S_ISFIFO(st.st_mode);
+        case 'r':
+                return access(arg, R_OK) == 0;
+        case 's':
+                return stat(arg, &st) == 0 && st.st_size > 0;
+        case 'u':
+                return stat(arg, &st) == 0 && (st.st_mode & S_ISUID);
+        case 'w':
+                return access(arg, W_OK) == 0;
+        case 'x':
+                return access(arg, X_OK) == 0;
+        case 'G':
+                return stat(arg, &st) == 0 && st.st_gid == getegid();
+        case 'N':
+                return stat(arg, &st) == 0 && (st.st_mtime > st.st_atime);
+        case 'O':
+                return stat(arg, &st) == 0 && st.st_uid == geteuid();
+        case 'S':
+                return stat(arg, &st) == 0 && S_ISSOCK(st.st_mode);
+        case 'n':
+                return arg[0] != 0;
+        case 'z':
+                return arg[0] == 0;
+        default:
+                return -1;
+        }
+}
+
+/* -nt/-ot/-ef for [[ ]] and test(1) (-1: not a file comparison) */
+int sh_file_cmp(const char* nonnull a, const char* nonnull op, const char* nonnull b)
+{
+        if (strcmp(op, "-nt") && strcmp(op, "-ot") && strcmp(op, "-ef"))
+                return -1;
+        struct stat sa, sb;
+        int ha = stat(a, &sa) == 0;
+        int hb = stat(b, &sb) == 0;
+        if (!strcmp(op, "-ef"))
+                return ha && hb && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+        if (!strcmp(op, "-nt")) {
+                if (!ha)
+                        return 0;
+                if (!hb)
+                        return 1;
+                return mtim_cmp(&sa, &sb) > 0;
+        }
+        if (!hb)
+                return 0;
+        if (!ha)
+                return 1;
+        return mtim_cmp(&sa, &sb) < 0;
 }
 
 int bi_test(shell* nonnull sh, int argc, char* nullable* nonnull argv)

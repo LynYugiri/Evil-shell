@@ -245,9 +245,9 @@ typedef struct parser {
         jmp_buf jb;
         jmp_buf* nonnull jb_cur; /* current error target (usually &jb) */
         parse_error err;
-        int no_error_output; /* speculative parse: record, do not print */
-        int braceexpand;        /* brace expansion at this parser level */
-        int shell_braceexpand;  /* brace expansion option for nested parsers */
+        int no_error_output;   /* speculative parse: record, do not print */
+        int braceexpand;       /* brace expansion at this parser level */
+        int shell_braceexpand; /* brace expansion option for nested parsers */
         redirect * nullable * nullable hdq;
         size_t hdq_len;
         size_t hdq_cap;
@@ -287,13 +287,13 @@ command* nullable parse_one(parser* nonnull p);
 const char* nonnull parser_error(const parser* nonnull p);
 
 /* word compilation flags (brace already handled by the caller) */
-#define WCF_PROCSUB 0x01      /* allow <( ) >( ) */
-#define WCF_TILDE 0x02        /* tilde expansion at word start */
-#define WCF_ASSIGN 0x04       /* tilde also after ':' and '=' */
-#define WCF_PARAM_ARG 0x08    /* inside ${...}: backslash stays literal unless quoting a special char */
-#define WCF_REPL 0x10         /* ${x/pat/rep}: keep \\& and \\\\ for the replacement */
-#define WCF_HEREDOC 0x20      /* heredoc body: double-quote-like, no quote syntax */
-#define WCF_PARAM_DQWORD 0x40 /* ${...} word arg (not a pattern) inside double quotes */
+#define WCF_PROCSUB 0x01       /* allow <( ) >( ) */
+#define WCF_TILDE 0x02         /* tilde expansion at word start */
+#define WCF_ASSIGN 0x04        /* tilde also after ':' and '=' */
+#define WCF_PARAM_ARG 0x08     /* inside ${...}: backslash stays literal unless quoting a special char */
+#define WCF_REPL 0x10          /* ${x/pat/rep}: keep \\& and \\\\ for the replacement */
+#define WCF_HEREDOC 0x20       /* heredoc body: double-quote-like, no quote syntax */
+#define WCF_PARAM_DQWORD 0x40  /* ${...} word arg (not a pattern) inside double quotes */
 #define WCF_LIKELY_ASSIGN 0x80 /* plain word shaped like NAME=...: bash does internal tilde */
 
 /* compile a runtime string (no brace expansion) into word IR. Returns NULL
@@ -304,6 +304,28 @@ word* nullable parser_compile_string_word(arena* nonnull a, const char* nonnull 
 /* parse the RHS `(...)` of an array compound assignment into value words */
 word_list* nullable parser_parse_array_rhs(arena* nonnull a, const char* nonnull rhs,
                                            size_t len, int extglob, int* nonnull ok);
+/* type definitions */
+typedef struct cwctx {
+        parser* nonnull p;
+        word* nonnull w;
+        word_part * nullable * nonnull tail;
+        strbuf lit;
+        int lit_quoted;
+        int in_dq;
+        int flags;
+        int tilde_next;
+        int assign_eq_seen;
+        int tilde_eq_next;
+        const char* nonnull wbase; /* the text being compiled */
+        size_t wlen;
+        sub_ref* nullable subs; /* refs of the current token mapped into wbase */
+        size_t nsubs;
+        size_t sub_i;    /* next unconsumed ref */
+        size_t sub_base; /* wbase offset inside the token text, SIZE_MAX = none */
+} cwctx;
+
+typedef token_mask stopset;
+
 #if EVIL_ENABLE_DEBUG
 /* debug AST printer (EVIL_DUMP_AST), implemented in astdump.c */
 void ast_dump(const command* nullable c, FILE* nonnull out);

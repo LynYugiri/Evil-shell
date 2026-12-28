@@ -4,6 +4,41 @@
 #include <errno.h>
 #include <unistd.h>
 
+static int fd_fill(input_source* nonnull s);
+static ssize_t fd_getline(input_source* nonnull s, strbuf* nonnull out);
+
+static int fd_fill(input_source* nonnull s)
+{
+        size_t want = s->u.fd.seekable ? sizeof(s->u.fd.buf) : 1;
+        for (;;) {
+                ssize_t n = read(s->u.fd.fd, s->u.fd.buf, want);
+                if (n < 0 && errno == EINTR)
+                        continue;
+                if (n <= 0) {
+                        s->u.fd.pos = s->u.fd.len = 0;
+                        return 0;
+                }
+                s->u.fd.pos = 0;
+                s->u.fd.len = (size_t)n;
+                return 1;
+        }
+}
+
+static ssize_t fd_getline(input_source* nonnull s, strbuf* nonnull out)
+{
+        size_t got = 0;
+        for (;;) {
+                if (s->u.fd.pos == s->u.fd.len && !fd_fill(s))
+                        break;
+                char c = s->u.fd.buf[s->u.fd.pos++];
+                sb_putc(out, c);
+                got++;
+                if (c == '\n')
+                        break;
+        }
+        return got ? (ssize_t)got : -1;
+}
+
 void input_push_string(input_source * nullable * nonnull stack, const char* nonnull text,
                        size_t len)
 {
@@ -44,38 +79,6 @@ void input_pop(input_source * nullable * nonnull stack)
                 close((*stack)->u.fd.fd);
         free(*stack);
         *stack = next;
-}
-
-static int fd_fill(input_source* nonnull s)
-{
-        size_t want = s->u.fd.seekable ? sizeof(s->u.fd.buf) : 1;
-        for (;;) {
-                ssize_t n = read(s->u.fd.fd, s->u.fd.buf, want);
-                if (n < 0 && errno == EINTR)
-                        continue;
-                if (n <= 0) {
-                        s->u.fd.pos = s->u.fd.len = 0;
-                        return 0;
-                }
-                s->u.fd.pos = 0;
-                s->u.fd.len = (size_t)n;
-                return 1;
-        }
-}
-
-static ssize_t fd_getline(input_source* nonnull s, strbuf* nonnull out)
-{
-        size_t got = 0;
-        for (;;) {
-                if (s->u.fd.pos == s->u.fd.len && !fd_fill(s))
-                        break;
-                char c = s->u.fd.buf[s->u.fd.pos++];
-                sb_putc(out, c);
-                got++;
-                if (c == '\n')
-                        break;
-        }
-        return got ? (ssize_t)got : -1;
 }
 
 ssize_t input_getline_until(input_source * nullable * nonnull stack,

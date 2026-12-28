@@ -35,4 +35,50 @@ char* nonnull sh_prompt_expand(shell* nonnull sh, const char* nonnull s);
 /* LINE_EDITING enables readline invisible-width markers for \\[ and \\] */
 char* nonnull sh_prompt_expand_ex(shell* nonnull sh, const char* nonnull s, int line_editing);
 
+/* type definitions */
+typedef struct xfield {
+        char* nullable s;
+        unsigned char* nullable q;
+        size_t len;
+        size_t cap;
+        int has_quoted;
+        int has_glob;
+} xfield;
+
+typedef struct xfields {
+        xfield* nullable v;
+        size_t len;
+        size_t cap;
+        arena* nonnull a;
+} xfields;
+
+typedef struct pval {
+        char* nonnull* nullable v;
+        intmax_t* nullable idx; /* index of each element (arrays) */
+        int indexed;            /* idx carries array indices */
+        size_t n;
+        size_t cap;
+        arena* nullable a; /* scratch arena: contents are never freed */
+} pval;
+
+typedef struct expctx {
+        shell* nonnull sh;
+        xfields* nonnull xf;
+        int in_dq;
+        int depth;
+        int tilde_next;
+        int assign_mode;
+        int no_procsub;
+        int force_dq;  /* every part is treated as quoted (inside "${...}") */
+        int oparg;     /* expanding a ${x:-word} operand: literals may split */
+        int split;     /* command word will undergo field splitting */
+        int case_word; /* expanding the word of a case statement */
+} expctx;
+
+typedef struct {
+        const char* nonnull p;
+        size_t n;
+} sw_piece;
+
+
 #endif

@@ -7,15 +7,6 @@
 /* buffered source for the read builtin. only regular files are read ahead;
  * pipes and ttys stay byte-wise so nothing beyond the delimiter is consumed,
  * and the unused tail of a regular file is seeked back on finish. */
-#define BREAD_BUF_SIZE 8192
-
-typedef struct {
-        int fd;
-        int seekable;
-        size_t pos;
-        size_t len;
-        char buf[BREAD_BUF_SIZE];
-} bread_reader;
 
 static void reader_init(bread_reader* nonnull r, int fd)
 {

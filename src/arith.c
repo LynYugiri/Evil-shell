@@ -4,47 +4,17 @@
 #include "exec.h"
 #include "expand.h"
 
-typedef struct atok {
-        enum { AT_END,
-               AT_NUM,
-               AT_NAME,
-               AT_OP } type;
-        intmax_t num;
-        const char* nullable name; /* span into the expression text */
-        size_t name_len;
-        const char* nullable sub; /* NULL = no subscript */
-        size_t sub_len;
-        char op[4];
-} atok;
-
-typedef struct ap {
-        shell* nonnull sh;
-        const char* nonnull p;
-        atok t;
-        int err;
-        int depth;
-        int noeval;
-        const char* nullable err_name; /* err == 5: the unbound variable */
-        size_t err_name_len;
-} ap;
-
-typedef struct aval {
-        intmax_t val;
-        var* nullable v;
-        char* nullable key;
-        intmax_t idx;
-        const char* nullable name; /* pending lvalue name when v is unset */
-        size_t name_len;
-        int lval;
-        int is_assoc;
-        int has_idx;
-        int unset; /* read of a variable that does not exist (nounset) */
-} aval;
-
 static intmax_t a_comma(ap* nonnull a);
+
 static aval a_assign(ap* nonnull a);
+
 static aval a_ternary(ap* nonnull a);
+
 static intmax_t arith_depth(shell* nonnull sh, const char* nonnull expr, int depth, int* nullable err);
+
+
+static aval a_unary(ap* nonnull a);
+
 
 /* ASCII classification: bash tokenizes arithmetic as ASCII, and the ctype
  * macros cost a function call per character. */
@@ -53,20 +23,24 @@ static int a_isdigit(unsigned char c)
         return c >= '0' && c <= '9';
 }
 
+
 static int a_isalpha(unsigned char c)
 {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
+
 
 static int a_isalnum(unsigned char c)
 {
         return a_isdigit(c) || a_isalpha(c);
 }
 
+
 static int a_isxdigit(unsigned char c)
 {
         return a_isdigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
+
 
 static int digit_val(int c)
 {
@@ -82,6 +56,7 @@ static int digit_val(int c)
                 return 63;
         return -1;
 }
+
 
 /* Match the operator at p; copy it into op and return its length (0 = none).
  * Mirrors the old table order: two-char forms win over one-char prefixes. */
@@ -135,6 +110,7 @@ static int a_op_match(const char* nonnull p, char op[4])
         return n;
 }
 
+
 /* base#digits: rare path kept out of a_next so its hot frame needs no
  * stack-protector array. R points at the '#'. */
 static __attribute__((noinline)) void a_base_num(ap* nonnull a, const char* nonnull q,
@@ -175,6 +151,7 @@ static __attribute__((noinline)) void a_base_num(ap* nonnull a, const char* nonn
         a->t.type = AT_NUM;
         a->t.num = v;
 }
+
 
 static void a_next(ap* nonnull a)
 {
@@ -318,6 +295,7 @@ static void a_next(ap* nonnull a)
         a->t.type = AT_END;
 }
 
+
 static int a_is_op(ap* nonnull a, const char* nonnull op)
 {
         if (a->t.type != AT_OP)
@@ -327,6 +305,7 @@ static int a_is_op(ap* nonnull a, const char* nonnull op)
         return op[1] == 0 || a->t.op[2] == op[2];
 }
 
+
 static void a_expect_op(ap* nonnull a, const char* nonnull op)
 {
         if (!a_is_op(a, op)) {
@@ -335,6 +314,7 @@ static void a_expect_op(ap* nonnull a, const char* nonnull op)
         }
         a_next(a);
 }
+
 
 /* ---- values ---- */
 
@@ -358,6 +338,7 @@ static int simple_dec(const char* nonnull s, intmax_t* nonnull out)
         return 1;
 }
 
+
 static intmax_t eval_str(ap* nonnull a, const char* nullable s, int depth)
 {
         if (!s || !*s || a->noeval)
@@ -375,6 +356,7 @@ static intmax_t eval_str(ap* nonnull a, const char* nullable s, int depth)
                 a->err = 1;
         return v;
 }
+
 
 static intmax_t elem_value(ap* nonnull a, var* nullable v, int has_idx, intmax_t idx, int is_assoc, const char* nullable key, int depth)
 {
@@ -401,6 +383,7 @@ static intmax_t elem_value(ap* nonnull a, var* nullable v, int has_idx, intmax_t
         return eval_str(a, s, depth + 1);
 }
 
+
 /* nounset: reading an unset variable for its value is fatal. An assignment
  * target clears UNSET before this is reached. */
 static void a_check_unset(ap* nonnull a, aval* nonnull v)
@@ -414,6 +397,7 @@ static void a_check_unset(ap* nonnull a, aval* nonnull v)
         }
         v->unset = 0;
 }
+
 
 /* Format V as decimal into BUF (32 bytes); returns the first character. */
 static char* nonnull a_itoa(intmax_t v, char buf[32])
@@ -430,6 +414,7 @@ static char* nonnull a_itoa(intmax_t v, char buf[32])
         return p;
 }
 
+
 /* Store BUF in V, reusing the old buffer when it is large enough. */
 static void a_store(var* nonnull v, const char* nonnull buf)
 {
@@ -441,6 +426,7 @@ static void a_store(var* nonnull v, const char* nonnull buf)
                 v->value = xstrdup(buf);
         }
 }
+
 
 static void assign_lval(ap* nonnull a, aval* nonnull l, intmax_t val)
 {
@@ -510,6 +496,7 @@ static void assign_lval(ap* nonnull a, aval* nonnull l, intmax_t val)
         else if (!strcmp(v->name, "SECONDS") && v->value)
                 a->sh->start_time = time(NULL) - (time_t)strtoll(v->value, NULL, 10);
 }
+
 
 /* ---- grammar ---- */
 
@@ -675,6 +662,7 @@ static aval a_primary(ap* nonnull a)
         return r;
 }
 
+
 static aval a_postfix(ap* nonnull a)
 {
         aval v = a_primary(a);
@@ -692,7 +680,6 @@ static aval a_postfix(ap* nonnull a)
         return v;
 }
 
-static aval a_unary(ap* nonnull a);
 
 /* ---- binary operators: precedence climbing ---- */
 
@@ -735,6 +722,7 @@ static int binop_prec(const char* nonnull op)
         }
 }
 
+
 static intmax_t ipow(intmax_t b, intmax_t e)
 {
         if (e < 0)
@@ -749,6 +737,7 @@ static intmax_t ipow(intmax_t b, intmax_t e)
         return r;
 }
 
+
 /* shift count the way the hardware/bash does: only the low bits count.
  * Masking keeps the C operation defined for negative or huge counts. */
 static unsigned shift_count(intmax_t n)
@@ -756,15 +745,18 @@ static unsigned shift_count(intmax_t n)
         return (unsigned)n & (unsigned)(sizeof(intmax_t) * CHAR_BIT - 1);
 }
 
+
 static intmax_t shift_left(intmax_t l, intmax_t r)
 {
         return (intmax_t)((uintmax_t)l << shift_count(r));
 }
 
+
 static intmax_t shift_right(intmax_t l, intmax_t r)
 {
         return l >> shift_count(r);
 }
+
 
 static intmax_t binop_apply(ap* nonnull a, char c0, char c1, intmax_t l, intmax_t r)
 {
@@ -824,6 +816,7 @@ static intmax_t binop_apply(ap* nonnull a, char c0, char c1, intmax_t l, intmax_
         }
 }
 
+
 static aval a_pre_incdec(ap* nonnull a, int inc)
 {
         a_next(a);
@@ -835,6 +828,7 @@ static aval a_pre_incdec(ap* nonnull a, int inc)
         assign_lval(a, &v, nv);
         return (aval){.val = nv};
 }
+
 
 static aval a_unary(ap* nonnull a)
 {
@@ -876,6 +870,7 @@ static aval a_unary(ap* nonnull a)
         return a_postfix(a);
 }
 
+
 static aval a_binary(ap* nonnull a, int min_prec)
 {
         aval l = a_unary(a);
@@ -913,6 +908,7 @@ static aval a_binary(ap* nonnull a, int min_prec)
         return l;
 }
 
+
 static aval a_ternary(ap* nonnull a)
 {
         aval c = a_binary(a, 1);
@@ -940,6 +936,7 @@ static aval a_ternary(ap* nonnull a)
         return e;
 }
 
+
 static int is_assign_op(const char* nonnull op)
 {
         static const char* nonnull const ops[] = {
@@ -949,6 +946,7 @@ static int is_assign_op(const char* nonnull op)
                         return 1;
         return 0;
 }
+
 
 static aval a_assign(ap* nonnull a)
 {
@@ -1023,6 +1021,7 @@ static aval a_assign(ap* nonnull a)
         return l;
 }
 
+
 static intmax_t a_comma(ap* nonnull a)
 {
         aval v = a_assign(a);
@@ -1034,6 +1033,7 @@ static intmax_t a_comma(ap* nonnull a)
         a_check_unset(a, &v);
         return v.val;
 }
+
 
 static intmax_t arith_depth(shell* nonnull sh, const char* nonnull expr, int depth, int* nullable err)
 {
@@ -1057,6 +1057,7 @@ static intmax_t arith_depth(shell* nonnull sh, const char* nonnull expr, int dep
         return v;
 }
 
+
 intmax_t arith_eval(shell* nonnull sh, const char* nonnull expr, int* nullable err)
 {
         int e = 0;
@@ -1065,3 +1066,4 @@ intmax_t arith_eval(shell* nonnull sh, const char* nonnull expr, int* nullable e
                 *err = e;
         return v;
 }
+

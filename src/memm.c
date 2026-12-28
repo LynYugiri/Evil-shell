@@ -4,6 +4,11 @@
 #include "memm.h"
 #include "common.h"
 
+static void memory_abort(const char* nonnull name);
+static size_t stfreeblocks(STBLOCK_T* nonnull block);
+static STBLOCK_T* nonnull stnewblk(size_t size);
+static int block_fits(const STBLOCK_T* nonnull b, const uint8_t* nonnull from, size_t size);
+
 static void memory_abort(const char* nonnull name)
 {
         /* one OOM policy for the whole shell (see xstrdup in util.c) */
@@ -36,9 +41,13 @@ nodiscard static STBLOCK_T* nonnull stnewblk(size_t size)
         return block;
 }
 
-// ----------------------------------------------------------------------------------------------------
+/* does [FROM, FROM+size) fit inside B? Written as a subtraction so the
+ * comparison itself cannot overflow. */
+static int block_fits(const STBLOCK_T* nonnull b, const uint8_t* nonnull from, size_t size)
+{
+        return from >= b->body && from <= b->capa && size <= (size_t)(b->capa - from);
+}
 
-/* initialize an embedded arena (the caller owns the STAREA_T storage) */
 void stinit_size(STAREA_T* nonnull area, size_t size)
 {
         area->lastblock = area->blocks = stnewblk(size);
@@ -62,13 +71,6 @@ void stclear(STAREA_T* nonnull area)
         area->blocks = nullptr;
         area->lastblock = nullptr;
         area->flush_size = 0;
-}
-
-/* does [FROM, FROM+size) fit inside B? Written as a subtraction so the
- * comparison itself cannot overflow. */
-static int block_fits(const STBLOCK_T* nonnull b, const uint8_t* nonnull from, size_t size)
-{
-        return from >= b->body && from <= b->capa && size <= (size_t)(b->capa - from);
 }
 
 /* no size overflow handling needed: block_fits() makes the arithmetic safe */
@@ -178,4 +180,3 @@ nodiscard always_inline void* nonnull xrealloc(void* nullable ptr, size_t size)
         }
         return new_ptr;
 }
-

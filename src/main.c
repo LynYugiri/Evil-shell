@@ -161,6 +161,9 @@ static void run_startup_files(shell* nonnull sh, int login, int interactive, int
         if (interactive) {
                 if (norc)
                         return;
+                /* system rc for interactive non-login shells (distro SYS_BASHRC) */
+                if (file_readable("/etc/bash.bashrc"))
+                        sh_source(sh, "/etc/bash.bashrc", 0, NULL);
                 if (rcfile) {
                         sh_source(sh, rcfile, 0, NULL);
                         return;

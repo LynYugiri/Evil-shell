@@ -105,4 +105,70 @@ char* nonnull sh_command_to_text(const command* nullable c);
 void sh_save_options(shell* nonnull sh);
 void sh_restore_options(shell* nonnull sh);
 
+/* type definitions */
+typedef struct hot_var {
+        var* nullable v;
+        unsigned long gen;
+} hot_var;
+
+typedef struct saved_fd {
+        int fd;
+        int saved; /* -1: fd was closed */
+} saved_fd;
+
+typedef struct redir_save {
+        saved_fd* nullable v;
+        size_t n;
+        size_t cap;
+} redir_save;
+
+typedef struct redir_file_spec {
+        int flags;
+        int def_fd;
+        int noclobber;
+} redir_file_spec;
+
+typedef struct assign_item {
+        char* nonnull name;
+        char* nullable sub;
+        int append;
+        char* nullable value;
+        word* nullable rhs;     /* compiled RHS (expanded lazily, in order) */
+        char* nonnull rhs_text; /* raw RHS for the fallback path */
+        struct assign_item* nullable next;
+} assign_item;
+
+typedef struct array_item {
+        char* nonnull name;
+        int append;
+        word_list* nullable values;
+        int after_command;
+        /* declaration builtin arrays expand before the local exists (bash) */
+        strvec expanded;
+        int has_expanded;
+        /* the command itself may make the variable readonly before this
+         * item is applied (`declare -r a=(...)`): allow that one write */
+        int allow_ro;
+        /* array/assoc attr requested by a readonly compound assignment */
+        int attr_hint;
+        struct array_item* nullable next;
+} array_item;
+
+typedef struct arr_save {
+        char* nullable* nullable arr;
+        size_t len;
+        var_sparse* nullable sparse;
+        var view; /* shallow view of the saved contents for iteration */
+        var* nullable v;
+        const char* nullable name;
+        unsigned long id; /* v's id at push time */
+} arr_save;
+
+typedef struct reader_ctx {
+        shell* nonnull sh;
+        const input_source* nullable limit;
+        strbuf chunk;
+        int eof;
+} reader_ctx;
+
 #endif

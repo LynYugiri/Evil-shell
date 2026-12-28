@@ -10,7 +10,7 @@
 #include <readline/readline.h>
 
 #ifndef KEYMAP_TO_FUNCTION
-#define KEYMAP_TO_FUNCTION(x) ((rl_command_func_t *)(void *)(x))
+#define KEYMAP_TO_FUNCTION(x) ((rl_command_func_t*)(void*)(x))
 #endif
 #ifndef FUNCTION_TO_KEYMAP
 #define FUNCTION_TO_KEYMAP(map, key) ((Keymap)((map)[key].function))
@@ -384,7 +384,7 @@ static int unbind_keyseq(const char* nonnull seq)
         }
         int type = 0;
         rl_command_func_t* nullable f =
-                rl_function_of_keyseq_len(kseq, (size_t)kslen, (Keymap)NULL, &type);
+            rl_function_of_keyseq_len(kseq, (size_t)kslen, (Keymap)NULL, &type);
         if (!f) {
                 free(kseq);
                 return 0;
@@ -442,24 +442,58 @@ int evil_bind_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                         val = argv[++i];
                                 }
                                 switch (c) {
-                                case 'f': flags |= BIND_FFLAG; initfile = val; break;
-                                case 'q': flags |= BIND_QFLAG; fun_name = val; break;
-                                case 'u': flags |= BIND_UFLAG; unbind_name = val; break;
-                                case 'm': flags |= BIND_MFLAG; map_name = val; break;
-                                case 'r': flags |= BIND_RFLAG; remove_seq = val; break;
-                                case 'x': flags |= BIND_XFLAG; cmd_seq = val; break;
+                                case 'f':
+                                        flags |= BIND_FFLAG;
+                                        initfile = val;
+                                        break;
+                                case 'q':
+                                        flags |= BIND_QFLAG;
+                                        fun_name = val;
+                                        break;
+                                case 'u':
+                                        flags |= BIND_UFLAG;
+                                        unbind_name = val;
+                                        break;
+                                case 'm':
+                                        flags |= BIND_MFLAG;
+                                        map_name = val;
+                                        break;
+                                case 'r':
+                                        flags |= BIND_RFLAG;
+                                        remove_seq = val;
+                                        break;
+                                case 'x':
+                                        flags |= BIND_XFLAG;
+                                        cmd_seq = val;
+                                        break;
                                 }
                                 break;
                         }
                         switch (c) {
-                        case 'l': flags |= BIND_LFLAG; break;
-                        case 'v': flags |= BIND_VFLAG; break;
-                        case 'p': flags |= BIND_PFLAG; break;
-                        case 'V': flags |= BIND_VVFLAG; break;
-                        case 'P': flags |= BIND_PPFLAG; break;
-                        case 's': flags |= BIND_SFLAG; break;
-                        case 'S': flags |= BIND_SSFLAG; break;
-                        case 'X': flags |= BIND_XXFLAG; break;
+                        case 'l':
+                                flags |= BIND_LFLAG;
+                                break;
+                        case 'v':
+                                flags |= BIND_VFLAG;
+                                break;
+                        case 'p':
+                                flags |= BIND_PFLAG;
+                                break;
+                        case 'V':
+                                flags |= BIND_VVFLAG;
+                                break;
+                        case 'P':
+                                flags |= BIND_PPFLAG;
+                                break;
+                        case 's':
+                                flags |= BIND_SFLAG;
+                                break;
+                        case 'S':
+                                flags |= BIND_SSFLAG;
+                                break;
+                        case 'X':
+                                flags |= BIND_XXFLAG;
+                                break;
                         default:
                                 warnx_("bind: -%c: invalid option", c);
                                 fputs("bind: usage: bind [-lpsvPSVX] [-m keymap] [-f filename] "
@@ -546,3 +580,4 @@ int evil_bind_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         return 1;
 }
 #endif
+

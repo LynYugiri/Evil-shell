@@ -28,4 +28,38 @@ void sh_match_longest_all(const char* nonnull pat, const unsigned char* nonnull 
                           const char* nonnull str, size_t n, const size_t* nonnull bd,
                           size_t nb, int extglob, size_t* nonnull ends);
 
+/* type definitions */
+enum unit_kind { U_LIT, U_ANY, U_STAR, U_BRACKET };
+
+#define FPAT_INLINE 64
+
+typedef struct pat {
+        const char* nonnull s;
+        const unsigned char* nonnull q;
+        size_t len;
+} pat;
+
+typedef struct {
+        enum unit_kind kind;
+        size_t off;  /* pattern offset */
+        size_t lit;  /* U_LIT: offset in fpat.lit */
+        size_t nlit; /* U_LIT: literal bytes */
+        size_t nch;  /* U_LIT: subject characters consumed */
+} unit;
+
+typedef struct {
+        pat p;
+        const char* nonnull subj;
+        size_t total;
+        size_t* nonnull bd; /* character boundaries of [subj, subj+total) */
+        size_t nb;          /* boundary count, nb >= 1 */
+        unit* nonnull u;
+        size_t nu;
+        char* nonnull lit;
+        /* short inputs live on the stack: no heap traffic per match */
+        size_t bd_in[FPAT_INLINE];
+        unit u_in[FPAT_INLINE];
+        char lit_in[FPAT_INLINE + 1];
+} fpat;
+
 #endif

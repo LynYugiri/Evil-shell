@@ -424,7 +424,14 @@ static void hist_time_string(HIST_ENTRY* nonnull h, const char* nonnull fmt, str
 int evil_history_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
         int flags = 0;
-        enum { HF_A = 1, HF_C = 2, HF_D = 4, HF_N = 8, HF_P = 16, HF_R = 32, HF_S = 64, HF_W = 128 };
+        enum { HF_A = 1,
+               HF_C = 2,
+               HF_D = 4,
+               HF_N = 8,
+               HF_P = 16,
+               HF_R = 32,
+               HF_S = 64,
+               HF_W = 128 };
         const char* nullable delarg = NULL;
         int i = 1;
         for (; i < argc; i++) {
@@ -451,13 +458,27 @@ int evil_history_command(shell* nonnull sh, int argc, char* nullable* nonnull ar
                                 break;
                         }
                         switch (c) {
-                        case 'a': flags |= HF_A; break;
-                        case 'c': flags |= HF_C; break;
-                        case 'n': flags |= HF_N; break;
-                        case 'p': flags |= HF_P; break;
-                        case 'r': flags |= HF_R; break;
-                        case 's': flags |= HF_S; break;
-                        case 'w': flags |= HF_W; break;
+                        case 'a':
+                                flags |= HF_A;
+                                break;
+                        case 'c':
+                                flags |= HF_C;
+                                break;
+                        case 'n':
+                                flags |= HF_N;
+                                break;
+                        case 'p':
+                                flags |= HF_P;
+                                break;
+                        case 'r':
+                                flags |= HF_R;
+                                break;
+                        case 's':
+                                flags |= HF_S;
+                                break;
+                        case 'w':
+                                flags |= HF_W;
+                                break;
                         default:
                                 warnx_("history: -%c: invalid option", c);
                                 fputs("history: usage: history [-c] [-d offset] [n] or history -anrw [filename] or history -ps arg [arg...]\n", stderr);
@@ -672,7 +693,7 @@ int evil_history_command(shell* nonnull sh, int argc, char* nullable* nonnull ar
 
 /* ---- fc builtin (adapted from builtins/fc.def) ---- */
 
-static char* nullable fc_entry_line(HIST_ENTRY* nullable* nullable hlist, int idx)
+static char* nullable fc_entry_line(HIST_ENTRY * nullable * nullable hlist, int idx)
 {
         if (!hlist || idx < 0)
                 return NULL;
@@ -684,7 +705,7 @@ static char* nullable fc_entry_line(HIST_ENTRY* nullable* nullable hlist, int id
         return hlist[idx]->line;
 }
 
-static int fc_last_visible(HIST_ENTRY* nullable* nullable hlist)
+static int fc_last_visible(HIST_ENTRY * nullable * nullable hlist)
 {
         if (!hlist)
                 return -1;
@@ -694,7 +715,7 @@ static int fc_last_visible(HIST_ENTRY* nullable* nullable hlist)
         return n - 1 - (hist_last_line_added ? 1 : 0);
 }
 
-static int fc_gethnum(const char* nullable command, HIST_ENTRY* nullable* nullable hlist,
+static int fc_gethnum(const char* nullable command, HIST_ENTRY * nullable * nullable hlist,
                       int last_visible, int first_mode)
 {
         if (!hlist)
@@ -824,10 +845,18 @@ int evil_fc_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                 break;
                         }
                         switch (c) {
-                        case 'n': numbering = 0; break;
-                        case 'l': listing = 1; break;
-                        case 'r': reverse = 1; break;
-                        case 's': execute = 1; break;
+                        case 'n':
+                                numbering = 0;
+                                break;
+                        case 'l':
+                                listing = 1;
+                                break;
+                        case 'r':
+                                reverse = 1;
+                                break;
+                        case 's':
+                                execute = 1;
+                                break;
                         default:
                                 warnx_("fc: -%c: invalid option", c);
                                 fputs("fc: usage: fc [-e ename] [-lnr] [first] [last] or fc -s [pat=rep] [command]\n", stderr);
@@ -1019,23 +1048,43 @@ int evil_fc_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 }
 
 #else
-void evil_history_init(shell* nonnull sh) { (void)sh; }
-void evil_history_save(shell* nonnull sh) { (void)sh; }
+void evil_history_init(shell* nonnull sh)
+{
+        (void)sh;
+}
+void evil_history_save(shell* nonnull sh)
+{
+        (void)sh;
+}
 void evil_history_add_command(shell* nonnull sh, const char* nonnull line, int force)
 {
-        (void)sh; (void)line; (void)force;
+        (void)sh;
+        (void)line;
+        (void)force;
 }
 int evil_history_pre_process(shell* nonnull sh, const char* nonnull line, int print_changes,
                              char* nullable* nonnull out)
 {
-        (void)sh; (void)print_changes; *out = xstrdup(line); return 0;
+        (void)sh;
+        (void)print_changes;
+        *out = xstrdup(line);
+        return 0;
 }
 int evil_history_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
-        (void)sh; (void)argc; (void)argv; warnx_("history: history not supported"); return 1;
+        (void)sh;
+        (void)argc;
+        (void)argv;
+        warnx_("history: history not supported");
+        return 1;
 }
 int evil_fc_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
-        (void)sh; (void)argc; (void)argv; warnx_("fc: history not supported"); return 1;
+        (void)sh;
+        (void)argc;
+        (void)argv;
+        warnx_("fc: history not supported");
+        return 1;
 }
 #endif
+

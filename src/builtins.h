@@ -55,4 +55,66 @@ void sh_setopt_all_names(strvec* nonnull out);
 void sh_shopt_all_names(strvec* nonnull out);
 void sh_signal_all_names(strvec* nonnull out);
 
+#define BI_CACHE_N 32
+#define BI_CACHE_NAME 32
+
+/* type definitions */
+typedef struct shopt_def {
+        const char* nonnull name;
+        size_t offset;
+} shopt_def;
+
+typedef struct wait_target {
+        int is_job;
+        int job_id;
+        pid_t pid;
+} wait_target;
+
+typedef struct alias_entry {
+        char* nonnull name;
+        char* nonnull value;
+        struct alias_entry* nullable next;
+} alias_entry;
+
+typedef struct {
+        char name[BI_CACHE_NAME];
+        const builtin* nullable bi;
+} bi_cache_ent;
+
+/* bdeclare.c */
+typedef struct decl_opts {
+        int set_mask, clear_mask;
+        int global, print_mode, func_mode, func_name_only;
+        int undo_ro, inherit;
+        int argi;
+} decl_opts;
+
+/* bread.c */
+#define BREAD_BUF_SIZE 8192
+typedef struct bread_reader {
+        int fd;
+        int seekable;
+        size_t pos;
+        size_t len;
+        char buf[BREAD_BUF_SIZE];
+} bread_reader;
+
+/* btest.c */
+typedef struct texpr {
+        shell* nonnull sh;
+        int argc;
+        char* nullable* nonnull argv;
+        int pos;
+        int err;
+        const char* nonnull cmdname;
+} texpr;
+
+struct ulimit_ent {
+        char opt;
+        int resource; /* -1: pipe size */
+        rlim_t factor;
+        const char* nonnull desc;
+        const char* nullable units; /* NULL: no units */
+};
+
 #endif

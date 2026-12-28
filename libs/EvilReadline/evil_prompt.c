@@ -39,6 +39,7 @@ int evil_prompt_run_command(shell* nonnull sh)
         return status;
 }
 
+
 void evil_prompt_print_ps0(shell* nonnull sh)
 {
         const char* nullable raw = var_get_str(sh->scope, "PS0");
@@ -49,3 +50,4 @@ void evil_prompt_print_ps0(shell* nonnull sh)
         fflush(stderr);
         free(out);
 }
+

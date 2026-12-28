@@ -19,6 +19,8 @@ typedef struct sh_param_ref {
         size_t arg_start;
 } SH_PARAM_REF;
 
+typedef SH_PARAM_REF pref;
+
 void sh_param_parse(const char* nonnull s, size_t n, SH_PARAM_REF* nonnull r);
 
 /* Parse the operator at inner[op_start]. Fills op ("", ":-", "##", "//",

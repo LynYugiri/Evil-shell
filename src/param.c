@@ -131,7 +131,7 @@ int sh_param_slice_colon(const char* nonnull s, size_t n, size_t from)
                 }
                 if (c == '\'' || c == '"') {
                         const char* nonnull q = (c == '\'') ? scan_skip_sq(s + i, s + n)
-                                                           : scan_skip_dq(s + i, s + n);
+                                                            : scan_skip_dq(s + i, s + n);
                         i = (size_t)(q - s);
                         continue;
                 }

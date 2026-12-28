@@ -6,6 +6,10 @@
 #include "expand.h"
 #include "parser.h"
 
+
+static int decl_p_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
+                        int export_mode, int readonly_mode);
+
 static int attr_bit(char c)
 {
         switch (c) {
@@ -34,20 +38,24 @@ static int attr_bit(char c)
         }
 }
 
+
 static void attr_letters(int attrs, char* nonnull buf, size_t n)
 {
         var_attr_letters(attrs, buf, n);
 }
+
 
 static int cmp_name(const void* nonnull a, const void* nonnull b)
 {
         return strcmp(*(char* const*)a, *(char* const*)b);
 }
 
+
 static int cmp_var(const void* nonnull a, const void* nonnull b)
 {
         return strcmp((*(var* const*)a)->name, (*(var* const*)b)->name);
 }
+
 
 static void print_quoted(const char* nonnull s)
 {
@@ -108,6 +116,7 @@ static void print_quoted(const char* nonnull s)
         putchar('"');
 }
 
+
 /* the =([...]=...) part of an array/assoc value, if any */
 static void print_array_value(var* nonnull v)
 {
@@ -150,6 +159,7 @@ static void print_array_value(var* nonnull v)
         }
 }
 
+
 static void print_decl(var* nonnull v)
 {
         char letters[16];
@@ -163,6 +173,7 @@ static void print_decl(var* nonnull v)
         }
         putchar('\n');
 }
+
 
 /* bash's sh_single_quote: quote only when needed */
 static void print_sq(const char* nonnull s)
@@ -187,6 +198,7 @@ static void print_sq(const char* nonnull s)
         putchar('\'');
 }
 
+
 /* bare `declare'/`set' style: name=value, arrays quoted, no-value omitted */
 static void print_assign_line(var* nonnull v)
 {
@@ -200,6 +212,7 @@ static void print_assign_line(var* nonnull v)
                 putchar('\n');
         }
 }
+
 
 static void convert_to_array(var* nonnull v)
 {
@@ -218,6 +231,7 @@ static void convert_to_array(var* nonnull v)
         }
 }
 
+
 static void convert_to_assoc(var* nonnull v)
 {
         if (v->attrs & V_ASSOC)
@@ -234,6 +248,7 @@ static void convert_to_assoc(var* nonnull v)
         v->attrs |= V_ASSOC;
         v->attrs &= ~V_ARRAY;
 }
+
 
 static int apply_attrs(shell* nonnull sh, var* nonnull v, int set_mask, int clear_mask)
 {
@@ -278,6 +293,7 @@ static int apply_attrs(shell* nonnull sh, var* nonnull v, int set_mask, int clea
         return 0;
 }
 
+
 static var* nullable declare_target(shell* nonnull sh, const char* nonnull name,
                                     var_scope * nullable * nonnull scope_out,
                                     int global, int create, int raw, int create_global)
@@ -310,6 +326,7 @@ static var* nullable declare_target(shell* nonnull sh, const char* nonnull name,
         return v;
 }
 
+
 static int assign_to_var(shell* nonnull sh, var* nonnull v, const char* nullable sub,
                          int append, const char* nonnull value)
 {
@@ -338,6 +355,7 @@ static int assign_to_var(shell* nonnull sh, var* nonnull v, const char* nullable
         return st;
 }
 
+
 static int assign_decl_value(shell* nonnull sh, var* nonnull v, const char* nullable sub,
                              int append, const char* nonnull val)
 {
@@ -354,7 +372,7 @@ static int assign_decl_value(shell* nonnull sh, var* nonnull v, const char* null
                 }
                 int ok = 0;
                 word_list* nullable values = parser_parse_array_rhs(
-                        a, val, vlen, sh->shopts.extglob, &ok);
+                    a, val, vlen, sh->shopts.extglob, &ok);
                 int st = ok ? sh_apply_array_values(sh, v, values, append) : -1;
                 if (owned)
                         arena_destroy(&local);
@@ -363,6 +381,7 @@ static int assign_decl_value(shell* nonnull sh, var* nonnull v, const char* null
         }
         return assign_to_var(sh, v, sub, append, val);
 }
+
 
 /* returns 1 if arg was a name=value assignment */
 static int split_assign(const char* nonnull arg, char* nonnull* nonnull name_out,
@@ -410,6 +429,7 @@ static int split_assign(const char* nonnull arg, char* nonnull* nonnull name_out
         return 1;
 }
 
+
 static int valid_name(const char* nullable s)
 {
         if (!s || !(*s == '_' || isalpha((unsigned char)*s)))
@@ -419,6 +439,7 @@ static int valid_name(const char* nullable s)
                         return 0;
         return 1;
 }
+
 
 static int valid_ref_target(const char* nullable s)
 {
@@ -450,45 +471,8 @@ static int valid_ref_target(const char* nullable s)
         return *s == 0;
 }
 
-void sh_print_func_def(const func_entry* nonnull f)
-{
-        command* nonnull body_cmd = f->body->cmd;
-        if (body_cmd->type == CMD_GROUP && !body_cmd->redirs &&
-            body_cmd->u.group.sub && body_cmd->u.group.sub->type == CMD_SIMPLE) {
-                printf("%s () \n{ \n", f->name);
-                char* nonnull body = sh_command_to_text(body_cmd->u.group.sub);
-                printf("    %s\n}\n", body);
-                free(body);
-                return;
-        }
-        printf("%s () \n", f->name);
-        if (f->body_text) {
-                /* canonical bash header + original body text */
-                puts(f->body_text);
-                return;
-        }
-        if (f->source_text) {
-                /* original definition text, kept out of the parser arena */
-                puts(f->source_text);
-                return;
-        }
-        printf("{\n");
-        char* nonnull body = sh_command_to_text(body_cmd);
-        if (!body || strstr(body, "..."))
-                printf("\t: # body not representable as text\n");
-        else
-                puts(body);
-        free(body);
-        printf("}\n");
-}
 
 /* parsed options and state of one declaration builtin call */
-typedef struct decl_opts {
-        int set_mask, clear_mask;
-        int global, print_mode, func_mode, func_name_only;
-        int undo_ro, inherit;
-        int argi;
-} decl_opts;
 
 static int decl_parse_opts(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                            int local_mode, int export_mode, int readonly_mode,
@@ -581,6 +565,7 @@ static int decl_parse_opts(shell* nonnull sh, int argc, char* nullable* nonnull 
         return 0;
 }
 
+
 static int decl_functions(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                           decl_opts* nonnull o, int export_mode, int readonly_mode)
 {
@@ -640,6 +625,7 @@ static int decl_functions(shell* nonnull sh, int argc, char* nullable* nonnull a
         }
         return status;
 }
+
 
 static int decl_list(shell* nonnull sh, decl_opts* nonnull o, int local_mode, int export_mode,
                      int readonly_mode)
@@ -716,6 +702,7 @@ static int decl_list(shell* nonnull sh, decl_opts* nonnull o, int local_mode, in
         return 0;
 }
 
+
 static void inherit_contents(var* nonnull v, var* nonnull from)
 {
         if (v == from)
@@ -737,6 +724,7 @@ static void inherit_contents(var* nonnull v, var* nonnull from)
                 v->value = xstrdup(from->value);
         }
 }
+
 
 static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                       decl_opts* nonnull o, int local_mode, int export_mode,
@@ -955,6 +943,7 @@ static int decl_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
         return status;
 }
 
+
 static int declare_core(shell* nonnull sh, int argc, char* nullable* nonnull argv,
                         int local_mode, int export_mode, int readonly_mode)
 {
@@ -969,28 +958,6 @@ static int declare_core(shell* nonnull sh, int argc, char* nullable* nonnull arg
         return decl_names(sh, argc, argv, &o, local_mode, export_mode, readonly_mode);
 }
 
-int bi_declare(shell* nonnull sh, int argc, char* nullable* nonnull argv)
-{
-        return declare_core(sh, argc, argv, 0, 0, 0);
-}
-
-int bi_typeset(shell* nonnull sh, int argc, char* nullable* nonnull argv)
-{
-        return declare_core(sh, argc, argv, 0, 0, 0);
-}
-
-int bi_local(shell* nonnull sh, int argc, char* nullable* nonnull argv)
-{
-        return declare_core(sh, argc, argv, 1, 0, 0);
-}
-
-static int decl_p_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
-                        int export_mode, int readonly_mode);
-
-int bi_export(shell* nonnull sh, int argc, char* nullable* nonnull argv)
-{
-        return decl_p_names(sh, argc, argv, 1, 0);
-}
 
 /* readonly/export: bash ignores -p when names are given */
 static int decl_p_names(shell* nonnull sh, int argc, char* nullable* nonnull argv,
@@ -1040,10 +1007,6 @@ static int decl_p_names(shell* nonnull sh, int argc, char* nullable* nonnull arg
         return st;
 }
 
-int bi_readonly(shell* nonnull sh, int argc, char* nullable* nonnull argv)
-{
-        return decl_p_names(sh, argc, argv, 0, 1);
-}
 
 static int unset_element(shell* nonnull sh, var* nonnull v, const char* nonnull sub)
 {
@@ -1080,6 +1043,7 @@ static int unset_element(shell* nonnull sh, var* nonnull v, const char* nonnull 
         return 0;
 }
 
+
 static void unset_entry(shell* nonnull sh, const char* nonnull name, int mode_n)
 {
         for (var_scope* nullable s = sh->scope; s; s = s->parent) {
@@ -1099,6 +1063,7 @@ static void unset_entry(shell* nonnull sh, const char* nonnull name, int mode_n)
                 break;
         }
 }
+
 
 static int unset_one(shell* nonnull sh, const char* nonnull arg0, int mode_f, int mode_v, int mode_n)
 {
@@ -1128,10 +1093,7 @@ static int unset_one(shell* nonnull sh, const char* nonnull arg0, int mode_f, in
                 status = 1;
                 goto done;
         }
-        if (!mode_f && !sub && (!strcmp(name, "UID") || !strcmp(name, "EUID") ||
-                                !strcmp(name, "PPID") || !strcmp(name, "BASH_VERSINFO") ||
-                                !strcmp(name, "SHELLOPTS") || !strcmp(name, "BASHOPTS") ||
-                                sh_restricted_name(sh, name))) {
+        if (!mode_f && !sub && (!strcmp(name, "UID") || !strcmp(name, "EUID") || !strcmp(name, "PPID") || !strcmp(name, "BASH_VERSINFO") || !strcmp(name, "SHELLOPTS") || !strcmp(name, "BASHOPTS") || sh_restricted_name(sh, name))) {
                 warnx_("%s: cannot unset: readonly variable", name);
                 status = 1;
                 goto done;
@@ -1209,6 +1171,70 @@ done:
         return status;
 }
 
+
+void sh_print_func_def(const func_entry* nonnull f)
+{
+        command* nonnull body_cmd = f->body->cmd;
+        if (body_cmd->type == CMD_GROUP && !body_cmd->redirs &&
+            body_cmd->u.group.sub && body_cmd->u.group.sub->type == CMD_SIMPLE) {
+                printf("%s () \n{ \n", f->name);
+                char* nonnull body = sh_command_to_text(body_cmd->u.group.sub);
+                printf("    %s\n}\n", body);
+                free(body);
+                return;
+        }
+        printf("%s () \n", f->name);
+        if (f->body_text) {
+                /* canonical bash header + original body text */
+                puts(f->body_text);
+                return;
+        }
+        if (f->source_text) {
+                /* original definition text, kept out of the parser arena */
+                puts(f->source_text);
+                return;
+        }
+        printf("{\n");
+        char* nonnull body = sh_command_to_text(body_cmd);
+        if (!body || strstr(body, "..."))
+                printf("\t: # body not representable as text\n");
+        else
+                puts(body);
+        free(body);
+        printf("}\n");
+}
+
+
+int bi_declare(shell* nonnull sh, int argc, char* nullable* nonnull argv)
+{
+        return declare_core(sh, argc, argv, 0, 0, 0);
+}
+
+
+int bi_typeset(shell* nonnull sh, int argc, char* nullable* nonnull argv)
+{
+        return declare_core(sh, argc, argv, 0, 0, 0);
+}
+
+
+int bi_local(shell* nonnull sh, int argc, char* nullable* nonnull argv)
+{
+        return declare_core(sh, argc, argv, 1, 0, 0);
+}
+
+
+int bi_export(shell* nonnull sh, int argc, char* nullable* nonnull argv)
+{
+        return decl_p_names(sh, argc, argv, 1, 0);
+}
+
+
+int bi_readonly(shell* nonnull sh, int argc, char* nullable* nonnull argv)
+{
+        return decl_p_names(sh, argc, argv, 0, 1);
+}
+
+
 int bi_unset(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
         int mode_f = 0, mode_v = 0, mode_n = 0;
@@ -1244,3 +1270,4 @@ int bi_unset(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 status |= unset_one(sh, argv[argi], mode_f, mode_v, mode_n);
         return status;
 }
+

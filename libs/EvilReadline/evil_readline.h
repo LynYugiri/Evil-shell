@@ -51,4 +51,80 @@ int evil_complete_command(struct shell* nonnull sh, int argc, char* nullable* no
 int evil_compgen_command(struct shell* nonnull sh, int argc, char* nullable* nonnull argv);
 int evil_compopt_command(struct shell* nonnull sh, int argc, char* nullable* nonnull argv);
 
+/* evil_complete.c internal types */
+typedef struct compspec {
+        unsigned long actions;
+        unsigned long options;
+        char* nullable globpat;
+        char* nullable words;
+        char* nullable prefix;
+        char* nullable suffix;
+        char* nullable funcname;
+        char* nullable command;
+        char* nullable filterpat;
+} compspec;
+
+typedef struct comp_entry {
+        char* nonnull name;
+        compspec cs;
+        struct comp_entry* nullable next;
+} comp_entry;
+
+typedef struct line_tok {
+        char* nonnull text;
+        size_t start;
+        size_t end;
+} line_tok;
+
+typedef struct line_toks {
+        line_tok* nonnull v;
+        size_t len;
+        size_t cap;
+} line_toks;
+
+typedef struct cmd_context {
+        char* nullable cmdname;
+        int in_command_position;
+        int has_command;
+} cmd_context;
+
+typedef struct comp_ctx {
+        struct shell* nonnull sh;
+        const char* nullable line;
+        int point;
+        const char* nonnull cmdname;
+        int in_command_position;
+        int filename_desired;
+        int comp_type;
+        int comp_key;
+        int is_compgen;
+        const char* nullable compspec_name;
+} comp_ctx;
+
+typedef struct parsed_comp {
+        unsigned long actions;
+        unsigned long options;
+        char* nullable globpat;
+        char* nullable words;
+        char* nullable prefix;
+        char* nullable suffix;
+        char* nullable funcname;
+        char* nullable command;
+        char* nullable filterpat;
+        char* nullable varname;
+        int pflag;
+        int rflag;
+        int Dflag;
+        int Eflag;
+        int Iflag;
+        int opt_given;
+        int argi;
+} parsed_comp;
+
+typedef struct match_gen {
+        char* nullable* nullable items;
+        size_t n;
+        size_t idx;
+} match_gen;
+
 #endif

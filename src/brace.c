@@ -12,46 +12,6 @@
 
 #include "brace.h"
 
-#define BR_ALIGN 8
-
-typedef struct brace_piece {
-        const char* nonnull p;
-        size_t len;
-        unsigned has_nested : 1;
-        unsigned nul : 1; /* p is an arena string already NUL-terminated at len */
-} BRACE_PIECE_T;
-
-typedef struct brace_res {
-        BRACE_PIECE_T* nonnull v;
-        size_t n;
-} BRACE_RES_T;
-
-typedef struct brace_list {
-        BRACE_RES_T* nonnull v;
-        size_t n;
-} BRACE_LIST_T;
-
-typedef struct brace_ctx {
-        arena* nonnull ast;
-        int overflow; /* a generated group could not be represented */
-} BRACE_CTX_T;
-
-typedef struct gob {
-        const char* nonnull s;
-        size_t n;
-        size_t i;
-        int level;  /* `{` nesting */
-        int commas; /* seen `,` or `..` -> pairing allowed (braces.c:648) */
-        int quoted; /* 0 / '"' / '\'' / '`' */
-        int pass_next;
-        int btype;
-        int opaque_depth;
-} GOB_T;
-
-enum { BT_NONE = 0,
-       BT_COMMA = 1,
-       BT_SEQ = 2 };
-
 /* ------------------------------------------------------------------ 字符 */
 
 static inline bool brace_blank(int c)
@@ -204,8 +164,31 @@ static int gobbler(GOB_T* nonnull g, int satisfy, int* nullable typep)
                 }
 
                 if (g->quoted) {
-                        if (c == g->quoted)
+                        if (c == g->quoted) {
                                 g->quoted = 0;
+                                gob_adv(g);
+                                continue;
+                        }
+                        /* inside double quotes, $(...) / `...` have their own quoting */
+                        if (g->quoted == '"' &&
+                            (c == '$' || c == '<' || c == '>') && g->i + 1 < g->n && g->s[g->i + 1] == '(') {
+                                gob_skip_paren_group(g);
+                                continue;
+                        }
+                        if (g->quoted == '"' && c == '`') {
+                                gob_adv(g); /* opening ` */
+                                while (g->i < g->n && g->s[g->i] != '`') {
+                                        if (g->s[g->i] == '\\' && g->i + 1 < g->n) {
+                                                gob_adv(g);
+                                                gob_adv(g);
+                                                continue;
+                                        }
+                                        gob_adv(g);
+                                }
+                                if (g->i < g->n)
+                                        gob_adv(g); /* closing ` */
+                                continue;
+                        }
                         gob_adv(g);
                         continue;
                 }
@@ -327,17 +310,15 @@ static BRACE_RES_T* nonnull br_res_new(BRACE_CTX_T* nonnull a, size_t npieces)
 
 /* Chunked text sink: generated strings are carved out of large arena
  * chunks instead of one tiny allocation each. */
-#define BR_TEXT_CHUNK (64 * 1024)
-
-typedef struct br_sink {
-        char* nullable cur;
-        size_t left;
-} BR_SINK_T;
 
 static char* nonnull br_sink_take(BRACE_CTX_T* nonnull a, BR_SINK_T* nonnull k, size_t n)
 {
         if (n > k->left) {
-                size_t chunk = n > BR_TEXT_CHUNK ? n : BR_TEXT_CHUNK;
+                size_t chunk = BR_TEXT_CHUNK;
+                if (n > chunk)
+                        chunk = n;
+                else if (k->cur == NULL && n <= 4096)
+                        chunk = n; /* small one-shot: avoid 64KB arena waste */
                 k->cur = br_alloc(a, chunk);
                 k->left = chunk;
         }
@@ -391,13 +372,6 @@ static bool term_is_numeric(const char* nonnull s, size_t n)
 }
 
 /* parsed `a..b[..step]` body, ready to materialize */
-typedef struct seqspec {
-        int numeric;
-        long long from;
-        unsigned long long delta; /* signed step as unsigned, for the walk */
-        unsigned long long ucnt;
-        size_t width; /* zero-padded minimum width (numeric) */
-} SEQSPEC_T;
 
 /* parse the amble of a sequence group. false = not a sequence. */
 static bool seq_parse(BRACE_CTX_T* nonnull a, const char* nonnull s, size_t n,
@@ -617,7 +591,8 @@ static void br_concat_lists(BRACE_CTX_T* nonnull a, BRACE_RES_T* nonnull dst,
                 }
         }
         BRACE_PIECE_T* nullable block = npieces
-                ? br_alloc(a, npieces * sizeof(BRACE_PIECE_T)) : NULL;
+                                            ? br_alloc(a, npieces * sizeof(BRACE_PIECE_T))
+                                            : NULL;
         size_t k = 0;
         for (size_t i = 0; i < xs->n; i++) {
                 const BRACE_RES_T* nonnull x = &xs->v[i];
@@ -891,6 +866,28 @@ char* nonnull* nonnull brace_expand(arena* nonnull a, const char* nonnull text, 
         }
 
         char* nonnull* nonnull out = br_alloc(&ctx, (r->n ? r->n : 1) * sizeof(char*));
+        /* single result: avoid 64KB sink chunk for common no-op/{...} literals */
+        if (r->n == 1) {
+                if (r->v[0].n == 1 && r->v[0].v[0].nul) {
+                        out[0] = (char*)r->v[0].v[0].p;
+                } else if (r->v[0].n == 1 && r->v[0].v[0].p == text && r->v[0].v[0].len == len) {
+                        out[0] = (char*)text;
+                } else {
+                        size_t total = 0;
+                        for (size_t k = 0; k < r->v[0].n; k++)
+                                total += r->v[0].v[k].len;
+                        char* nonnull buf = br_alloc(&ctx, total + 1);
+                        size_t off = 0;
+                        for (size_t k = 0; k < r->v[0].n; k++) {
+                                memcpy(buf + off, r->v[0].v[k].p, r->v[0].v[k].len);
+                                off += r->v[0].v[k].len;
+                        }
+                        buf[total] = '\0';
+                        out[0] = buf;
+                }
+                *n_out = 1;
+                return out;
+        }
         BR_SINK_T sink = {.cur = NULL, .left = 0};
         for (size_t i = 0; i < r->n; i++) {
                 if (r->v[i].n == 1 && r->v[i].v[0].nul) {

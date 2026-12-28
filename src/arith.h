@@ -7,4 +7,42 @@
 /* Evaluate a bash arithmetic expression. *err set to 1 on error. */
 intmax_t arith_eval(shell* nonnull sh, const char* nonnull expr, int* nullable err);
 
+/* type definitions */
+typedef struct atok {
+        enum { AT_END,
+               AT_NUM,
+               AT_NAME,
+               AT_OP } type;
+        intmax_t num;
+        const char* nullable name; /* span into the expression text */
+        size_t name_len;
+        const char* nullable sub; /* NULL = no subscript */
+        size_t sub_len;
+        char op[4];
+} atok;
+
+typedef struct ap {
+        shell* nonnull sh;
+        const char* nonnull p;
+        atok t;
+        int err;
+        int depth;
+        int noeval;
+        const char* nullable err_name; /* err == 5: the unbound variable */
+        size_t err_name_len;
+} ap;
+
+typedef struct aval {
+        intmax_t val;
+        var* nullable v;
+        char* nullable key;
+        intmax_t idx;
+        const char* nullable name; /* pending lvalue name when v is unset */
+        size_t name_len;
+        int lval;
+        int is_assoc;
+        int has_idx;
+        int unset; /* read of a variable that does not exist (nounset) */
+} aval;
+
 #endif

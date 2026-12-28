@@ -26,8 +26,11 @@ static int reedit_startup_hook(void)
 }
 #endif
 
+
 static int initialized;
+
 static int editing_mode_vi;
+
 
 void evil_readline_reedit(const char* nonnull line)
 {
@@ -41,6 +44,7 @@ void evil_readline_reedit(const char* nonnull line)
 #endif
 }
 
+
 int evil_readline_is_enabled(void)
 {
 #if defined(HAVE_READLINE)
@@ -49,6 +53,7 @@ int evil_readline_is_enabled(void)
         return 0;
 #endif
 }
+
 
 void evil_readline_set_editing_mode(int vi)
 {
@@ -64,6 +69,7 @@ void evil_readline_set_editing_mode(int vi)
         (void)vi;
 #endif
 }
+
 
 void evil_readline_init(void)
 {
@@ -86,6 +92,7 @@ void evil_readline_init(void)
 #endif
 }
 
+
 char* nullable evil_readline_read(const char* nonnull prompt)
 {
         evil_readline_init();
@@ -107,6 +114,7 @@ char* nullable evil_readline_read(const char* nonnull prompt)
 #endif
 }
 
+
 void evil_readline_add_history(const char* nonnull line)
 {
 #if defined(HAVE_READLINE)
@@ -115,6 +123,7 @@ void evil_readline_add_history(const char* nonnull line)
         (void)line;
 #endif
 }
+
 
 int evil_readline_history_number(void)
 {
@@ -125,3 +134,4 @@ int evil_readline_history_number(void)
         return 1;
 #endif
 }
+

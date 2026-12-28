@@ -132,4 +132,12 @@ void var_assoc_remove(var* nonnull v, const char* nonnull key);
 void var_attr_letters(int attrs, char* nonnull buf, size_t n);
 void var_clear(var* nonnull v);
 
+/* type definitions */
+typedef struct {
+        var_scope* nullable scope; /* start of the lookup chain */
+        var* nullable v;
+        unsigned long hash;
+        unsigned long gen;
+} vcache_ent;
+
 #endif
