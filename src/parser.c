@@ -67,7 +67,9 @@ static command* nonnull parse_simple_command(parser* nonnull p);
 
 static redirect* nonnull parse_redirect(parser* nonnull p);
 
-static void append_braced_words(parser* nonnull p, word_list * nullable * nonnull * nonnull tailp, const char* nonnull text, int wflags);
+static void append_braced_words(parser* nonnull p, word_list * nullable * nonnull * nonnull tailp,
+                                const char* nonnull text, const sub_ref* nullable subs,
+                                size_t nsubs, int wflags);
 
 static void parse_trailing_redirects(parser* nonnull p, command* nonnull c);
 
@@ -400,35 +402,62 @@ static const char* nonnull scan_word_end(lexer* nonnull lx, const char* nonnull 
                                 lx->error = 1;
                         p = q;
                 } else if (c == '"') {
-                        int derr = 0;
-                        const char* nonnull q = scan_skip_dq_ex(p, end, &derr);
-                        /* register command substitutions inside the quotes:
-                         * the dq scanner finds the end without the hook */
-                        for (const char* nonnull t = p + 1; t + 1 < q;) {
+                        const char* nonnull t = p + 1;
+                        int closed = 0;
+                        while (t < end) {
                                 if (*t == '\\') {
-                                        t += 2;
+                                        t += (t + 1 < end) ? 2 : 1;
                                         continue;
                                 }
-                                if (*t == '$' && t[1] == '(' &&
-                                    !(t + 2 < q && t[2] == '(') && lx->scan_cmdsub) {
-                                        size_t start = (size_t)(t - lx_text(lx));
-                                        size_t r = lx->scan_cmdsub(lx->owner, start);
-                                        if (r == SIZE_MAX)
-                                                return end; /* need more input */
-                                        if (r > start && r <= lx->len) {
-                                                t = lx_text(lx) + r;
+                                if (*t == '"') {
+                                        t++;
+                                        closed = 1;
+                                        break;
+                                }
+                                if (*t == '`') {
+                                        t = scan_skip_bt(t, end);
+                                        continue;
+                                }
+                                if (*t == '$' && t + 1 < end) {
+                                        if (t[1] == '{' && t + 2 < end &&
+                                            funsub_char((unsigned char)t[2]) && lx->scan_funsub) {
+                                                size_t start = (size_t)(t - lx_text(lx));
+                                                size_t r = lx->scan_funsub(lx->owner, start);
+                                                if (r == SIZE_MAX)
+                                                        return end; /* need more input */
+                                                if (r > start && r <= lx->len) {
+                                                        t = lx_text(lx) + r;
+                                                        continue;
+                                                }
+                                        }
+                                        if (t[1] == '(') {
+                                                if (!(t + 2 < end && t[2] == '(') &&
+                                                    lx->scan_cmdsub) {
+                                                        size_t start = (size_t)(t - lx_text(lx));
+                                                        size_t r = lx->scan_cmdsub(lx->owner, start);
+                                                        if (r == SIZE_MAX)
+                                                                return end; /* need more input */
+                                                        if (r > start && r <= lx->len) {
+                                                                t = lx_text(lx) + r;
+                                                                continue;
+                                                        }
+                                                }
+                                                t = scan_skip_group(t + 2, end, '(', ')');
+                                                continue;
+                                        }
+                                        if (t[1] == '{') {
+                                                int derr = 0;
+                                                t = scan_dolbrace(t + 2, end, &derr);
+                                                if (derr)
+                                                        lx->error = 1;
                                                 continue;
                                         }
                                 }
-                                if (*t == '`') {
-                                        t = scan_skip_bt(t, q);
-                                        continue;
-                                }
                                 t++;
                         }
-                        if (derr || !quote_ended(p, q, end, '"'))
+                        if (!closed)
                                 lx->error = 1;
-                        p = q;
+                        p = t;
                 } else if (c == '`') {
                         const char* nonnull q = scan_skip_bt(p, end);
                         if (!quote_ended(p, q, end, '`'))
@@ -1534,13 +1563,23 @@ static word* nonnull new_word(parser* nonnull p, const char* nonnull text)
 
 /* brace-expanded alternatives of one word (context decides whether
  * brace expansion applies at all) */
-static word* nullable new_word_braced(parser* nonnull p, const char* nonnull text, int wflags)
+static word* nullable new_word_braced(parser* nonnull p, const char* nonnull text,
+                                      const sub_ref* nullable subs, size_t nsubs, int wflags)
 {
         size_t tlen = strlen(text);
         if (!p->braceexpand || !memchr(text, '{', tlen))
                 return compile_word(p, text, tlen, wflags);
+        brace_span* nullable spans = NULL;
+        if (subs && nsubs) {
+                spans = arena_alloc(p->a, nsubs * sizeof(*spans));
+                for (size_t i = 0; i < nsubs; i++) {
+                        spans[i].start = subs[i].start;
+                        spans[i].end = subs[i].end;
+                }
+        }
         size_t n = 0;
-        char* nonnull* nonnull alts = brace_expand(p->a, text, tlen, &n);
+        char* nonnull* nonnull alts =
+            brace_expand_ex(p->a, text, tlen, spans, subs ? nsubs : 0, &n);
         word *nullable head = NULL, *nullable *nonnull tail = &head;
         for (size_t i = 0; i < n; i++) {
                 word* nonnull w = compile_word(p, alts[i], strlen(alts[i]), wflags);
@@ -1699,7 +1738,8 @@ static redirect* nonnull parse_redirect(parser* nonnull p)
         else if (r->type == REDIR_HERESTR)
                 r->target = new_word_ir(p, p->tok.text, WCF_TILDE);
         else
-                r->target = new_word_braced(p, p->tok.text, WCF_PROCSUB | WCF_TILDE);
+                r->target = new_word_braced(p, p->tok.text, p->tok.subs, p->tok.nsubs,
+                                            WCF_PROCSUB | WCF_TILDE);
         if (r->type == REDIR_HEREDOC) {
                 r->hdoc_expand = !p->tok.quoted;
                 if (p->hdq_len == p->hdq_cap) {
@@ -1968,7 +2008,8 @@ static word_list* nullable parse_word_items(parser* nonnull p)
 {
         word_list *nullable head = NULL, *nullable *nonnull tail = &head;
         while (p->tok.type == TOK_WORD) {
-                append_braced_words(p, &tail, p->tok.text, WCF_PROCSUB | WCF_TILDE);
+                append_braced_words(p, &tail, p->tok.text, p->tok.subs, p->tok.nsubs,
+                                    WCF_PROCSUB | WCF_TILDE);
                 advance(p);
         }
         return head;
@@ -2760,9 +2801,11 @@ static const char* nullable word_assignment_eq_n(const char* nonnull s, size_t n
 
 
 /* append each brace alternative as its own word_list node */
-static void append_braced_words(parser* nonnull p, word_list * nullable * nonnull * nonnull tailp, const char* nonnull text, int wflags)
+static void append_braced_words(parser* nonnull p, word_list * nullable * nonnull * nonnull tailp,
+                                const char* nonnull text, const sub_ref* nullable subs,
+                                size_t nsubs, int wflags)
 {
-        word* nullable chain = new_word_braced(p, text, wflags);
+        word* nullable chain = new_word_braced(p, text, subs, nsubs, wflags);
         while (chain) {
                 word* nullable next = chain->alt_next;
                 chain->alt_next = NULL;
@@ -2808,7 +2851,8 @@ static elem* nonnull parse_array_assign(parser* nonnull p)
                         perror_tok(p, &p->tok, "syntax error near unexpected token `%c'",
                                    term ? term : ' ');
                 }
-                append_braced_words(p, &tail, p->tok.text, WCF_PROCSUB | WCF_TILDE);
+                append_braced_words(p, &tail, p->tok.text, p->tok.subs, p->tok.nsubs,
+                                    WCF_PROCSUB | WCF_TILDE);
                 advance(p);
         }
         advance(p); /* ) */
@@ -2912,7 +2956,8 @@ static command* nonnull parse_simple_command(parser* nonnull p)
                                     compile_word(p, aeq + 1, strlen(aeq + 1),
                                                  WCF_ASSIGN | WCF_TILDE | WCF_PROCSUB);
                         } else {
-                                w = new_word_braced(p, cur.text, WCF_PROCSUB | WCF_TILDE);
+                                w = new_word_braced(p, cur.text, cur.subs, cur.nsubs,
+                                                    WCF_PROCSUB | WCF_TILDE);
                                 if (!have_cmd)
                                         cmdtext = cur.text;
                                 have_cmd = 1;

@@ -67,7 +67,8 @@ static inline int adv_utf8(const char* nonnull s, size_t n, size_t i)
 
 /* ------------------------------------------------------------ gobbler 状态 */
 
-static void gob_init(GOB_T* nonnull g, const char* nonnull s, size_t n, size_t at)
+static void gob_init(GOB_T* nonnull g, const BRACE_CTX_T* nonnull ctx,
+                     const char* nonnull s, size_t n, size_t at)
 {
         g->s = s;
         g->n = n;
@@ -78,11 +79,38 @@ static void gob_init(GOB_T* nonnull g, const char* nonnull s, size_t n, size_t a
         g->pass_next = 0;
         g->btype = BT_NONE;
         g->opaque_depth = 0;
+        g->ctx = ctx;
+        g->base = (size_t)(s - ctx->root);
 }
 
 static inline void gob_adv(GOB_T* nonnull g)
 {
         g->i = (size_t)adv_utf8(g->s, g->n, g->i);
+}
+
+/* Jump over a parser-protected span if one starts at the current byte. */
+static int gob_try_skip_span(GOB_T* nonnull g)
+{
+        const BRACE_CTX_T* nullable c = g->ctx;
+        if (!c || !c->spans || c->nspans == 0)
+                return 0;
+        size_t pos = g->base + g->i;
+        size_t lo = 0, hi = c->nspans;
+        while (lo < hi) {
+                size_t mid = lo + (hi - lo) / 2;
+                if (c->spans[mid].start < pos)
+                        lo = mid + 1;
+                else
+                        hi = mid;
+        }
+        if (lo < c->nspans && c->spans[lo].start == pos && c->spans[lo].end > pos) {
+                size_t end = c->spans[lo].end;
+                if (end <= g->base + g->n && end > g->base) {
+                        g->i = end - g->base;
+                        return 1;
+                }
+        }
+        return 0;
 }
 
 /* skip a whole `$( … )` / `<( … )` / `>( … )`, quotes and nesting included */
@@ -146,6 +174,8 @@ static int gobbler(GOB_T* nonnull g, int satisfy, int* nullable typep)
                         gob_adv(g);
                         continue;
                 }
+                if (gob_try_skip_span(g))
+                        continue;
 
                 /* backslash escapes next char except in single quotes */
                 if (c == '\\' && (g->quoted == 0 || g->quoted == '"' || g->quoted == '`')) {
@@ -241,11 +271,13 @@ static int gobbler(GOB_T* nonnull g, int satisfy, int* nullable typep)
 }
 
 /* any top-level blank inside the amble invalidates the whole group */
-static bool amble_is_clean(const char* nonnull s, size_t n)
+static bool amble_is_clean(const BRACE_CTX_T* nonnull ctx, const char* nonnull s, size_t n)
 {
         GOB_T g;
-        gob_init(&g, s, n, 0);
+        gob_init(&g, ctx, s, n, 0);
         while (g.i < g.n) {
+                if (gob_try_skip_span(&g))
+                        continue;
                 char c = g.s[g.i];
 
                 if (c == '\\') {
@@ -284,10 +316,10 @@ static bool amble_is_clean(const char* nonnull s, size_t n)
         return true;
 }
 
-static bool amble_has_comma(const char* nonnull s, size_t n)
+static bool amble_has_comma(const BRACE_CTX_T* nonnull ctx, const char* nonnull s, size_t n)
 {
         GOB_T g;
-        gob_init(&g, s, n, 0);
+        gob_init(&g, ctx, s, n, 0);
         return gobbler(&g, ',', NULL) == ',';
 }
 
@@ -621,7 +653,7 @@ static void br_concat_lists(BRACE_CTX_T* nonnull a, BRACE_RES_T* nonnull dst,
 static BRACE_LIST_T* nullable expand_amble(BRACE_CTX_T* nonnull a, const char* nonnull s, size_t n)
 {
         GOB_T g;
-        gob_init(&g, s, n, 0);
+        gob_init(&g, a, s, n, 0);
 
         BRACE_LIST_T* nonnull out = br_alloc(a, sizeof(BRACE_LIST_T));
         size_t cap = 8;
@@ -674,7 +706,7 @@ static void drop_empty_results(BRACE_CTX_T* nonnull a, BRACE_LIST_T* nonnull l)
 static BRACE_LIST_T* nullable br_expand(BRACE_CTX_T* nonnull a, const char* nonnull s, size_t n, int top)
 {
         GOB_T g;
-        gob_init(&g, s, n, 0);
+        gob_init(&g, a, s, n, 0);
 
         /* find preamble: try `{` until a valid group is confirmed */
         size_t pre_end = 0;
@@ -691,7 +723,7 @@ static BRACE_LIST_T* nullable br_expand(BRACE_CTX_T* nonnull a, const char* nonn
                 }
                 size_t j = g.i + 1;
                 GOB_T g2;
-                gob_init(&g2, s, n, j);
+                gob_init(&g2, a, s, n, j);
                 int bt = 0;
                 int c2 = gobbler(&g2, '}', &bt);
                 if (c2 != '}') {
@@ -725,7 +757,7 @@ static BRACE_LIST_T* nullable br_expand(BRACE_CTX_T* nonnull a, const char* nonn
         /* amble */
         size_t astart = pre_end + 1;
         GOB_T g3;
-        gob_init(&g3, s, n, astart);
+        gob_init(&g3, a, s, n, astart);
         int bt = 0;
         int c3 = gobbler(&g3, '}', &bt);
         if (c3 != '}') {
@@ -738,7 +770,7 @@ static BRACE_LIST_T* nullable br_expand(BRACE_CTX_T* nonnull a, const char* nonn
         size_t aend = g3.i;
         size_t postb = aend + 1;
 
-        if (!amble_is_clean(s + astart, aend - astart)) {
+        if (!amble_is_clean(a, s + astart, aend - astart)) {
                 BRACE_LIST_T* nonnull bad = br_alloc(a, sizeof(BRACE_LIST_T));
                 bad->v = br_alloc(a, sizeof(BRACE_RES_T));
                 bad->n = 1;
@@ -748,7 +780,7 @@ static BRACE_LIST_T* nullable br_expand(BRACE_CTX_T* nonnull a, const char* nonn
 
         BRACE_LIST_T* nullable mid;
         bool mid_nonempty = false; /* every candidate from mid has text */
-        if (bt == BT_SEQ && !amble_has_comma(s + astart, aend - astart)) {
+        if (bt == BT_SEQ && !amble_has_comma(a, s + astart, aend - astart)) {
                 mid = seq_mid ? seq_mid : expand_seqterm(a, s + astart, aend - astart);
                 if (mid == NULL) {
                         BRACE_LIST_T* nonnull out = br_alloc(a, sizeof(BRACE_LIST_T));
@@ -825,9 +857,22 @@ static BRACE_LIST_T* nullable br_expand(BRACE_CTX_T* nonnull a, const char* nonn
 
 /* ------------------------------------------------------------------ 公共入口 */
 
-char* nonnull* nonnull brace_expand(arena* nonnull a, const char* nonnull text, size_t len, size_t* nonnull n_out)
+/* Lightweight protected-word design: the parser boundary scan has already
+ * found strict spans for WORD-embedded main syntax ($(), <(), >(), ${ cmd; }).
+ * Brace expansion only skips those spans; it does not re-scan their bodies.
+ * The heavier alternative considered was compiling every word to a pre-brace
+ * IR with atomic part slots and expanding braces over IR pieces directly. */
+char* nonnull* nonnull brace_expand_ex(arena* nonnull a, const char* nonnull text, size_t len,
+                                       const brace_span* nullable spans, size_t nspans,
+                                       size_t* nonnull n_out)
 {
-        BRACE_CTX_T ctx = {.ast = a, .overflow = 0};
+        BRACE_CTX_T ctx = {
+            .ast = a,
+            .overflow = 0,
+            .root = text,
+            .spans = spans,
+            .nspans = nspans,
+        };
 
         if (!memchr(text, '{', len)) {
                 char* nonnull* nonnull out = br_alloc(&ctx, sizeof(char*));
@@ -846,11 +891,12 @@ char* nonnull* nonnull brace_expand(arena* nonnull a, const char* nonnull text, 
          * suffix), so it can be written straight into the output array. */
         if (len >= 3 && text[0] == '{' && !brace_blank((unsigned char)text[1]) && text[1] != '}') {
                 GOB_T g;
-                gob_init(&g, text, len, 1);
+                gob_init(&g, &ctx, text, len, 1);
                 int bt = 0;
                 int c = gobbler(&g, '}', &bt);
                 if (c == '}' && g.i == len - 1 && bt == BT_SEQ &&
-                    amble_is_clean(text + 1, len - 2) && !amble_has_comma(text + 1, len - 2)) {
+                    amble_is_clean(&ctx, text + 1, len - 2) &&
+                    !amble_has_comma(&ctx, text + 1, len - 2)) {
                         char* nonnull* nullable direct = seq_direct(&ctx, text + 1, len - 2, n_out);
                         if (direct)
                                 return direct;
@@ -909,4 +955,10 @@ char* nonnull* nonnull brace_expand(arena* nonnull a, const char* nonnull text, 
         }
         *n_out = r->n;
         return out;
+}
+
+char* nonnull* nonnull brace_expand(arena* nonnull a, const char* nonnull text, size_t len,
+                                    size_t* nonnull n_out)
+{
+        return brace_expand_ex(a, text, len, NULL, 0, n_out);
 }

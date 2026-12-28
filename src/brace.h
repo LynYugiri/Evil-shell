@@ -26,9 +26,19 @@ typedef struct brace_list {
         size_t n;
 } BRACE_LIST_T;
 
+/* Strict span of a WORD-embedded main-syntax construct (already parsed by
+ * the parser boundary scan). Brace expansion treats it as atomic. */
+typedef struct brace_span {
+        size_t start;
+        size_t end;
+} brace_span;
+
 typedef struct brace_ctx {
         arena* nonnull ast;
         int overflow; /* a generated group could not be represented */
+        const char* nullable root; /* original text for span offset lookup */
+        const brace_span* nullable spans;
+        size_t nspans;
 } BRACE_CTX_T;
 
 typedef struct gob {
@@ -41,6 +51,8 @@ typedef struct gob {
         int pass_next;
         int btype;
         int opaque_depth;
+        const BRACE_CTX_T* nullable ctx;
+        size_t base; /* offset of s in ctx->root */
 } GOB_T;
 
 typedef struct br_sink {
@@ -65,5 +77,9 @@ typedef struct seqspec {
  */
 char* nonnull* nonnull brace_expand(arena* nonnull a, const char* nonnull text, size_t len,
                                     size_t* nonnull n_out);
+/* Same, with a strict protection table from the parser boundary scan. */
+char* nonnull* nonnull brace_expand_ex(arena* nonnull a, const char* nonnull text, size_t len,
+                                       const brace_span* nullable spans, size_t nspans,
+                                       size_t* nonnull n_out);
 
 #endif
