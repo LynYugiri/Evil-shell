@@ -28,13 +28,20 @@ typedef struct exn_frame {
         int in_err_trap;
 } exn_frame;
 
+/* immutable function AST; the table entry and active calls share it */
+typedef struct func_body {
+        arena a;
+        unsigned refs;
+        command* nonnull cmd;
+        redirect* nullable redirs;
+} func_body;
+
 typedef struct func_entry {
         char* nonnull name;
         char* nullable source;      /* file where the function was defined */
         char* nullable source_text; /* original definition text (persistent copy) */
         char* nullable body_text;   /* original body text (for environment export) */
-        command* nonnull body;
-        redirect* nullable redirs;
+        func_body* nonnull body;
         int line;  /* definition line */
         int attrs; /* V_READONLY, ... */
         struct func_entry* nullable next;
@@ -248,6 +255,7 @@ typedef struct shopt_options {
         int localvar_unset;
         int cdable_vars;
         int promptvars;
+        int patsub_replacement;
 } shopt_options;
 
 /* getopts internal state; saved around function calls with local OPTIND.
@@ -333,7 +341,6 @@ typedef struct nest_state {
  * releases them (flush into main or reset the temporary arena) */
 typedef struct arena_state {
         arena* nullable cur;
-        int keep;
         arena main; /* persistent arena for the top-level flow (flushed) */
 } arena_state;
 

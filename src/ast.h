@@ -227,7 +227,7 @@ struct command {
                         command* nonnull body;
                 } loop;
                 struct {
-                        char* nonnull var;
+                        char* nullable var; /* NULL for arithmetic for */
                         word_list* nullable words;
                         int has_in;
                         int arith;

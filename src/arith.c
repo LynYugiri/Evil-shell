@@ -130,8 +130,8 @@ static int a_op_match(const char* nonnull p, char op[4])
         default:
                 return 0;
         }
+        memset(op, 0, 4);
         memcpy(op, p, (size_t)n);
-        op[n] = 0;
         return n;
 }
 
@@ -360,7 +360,7 @@ static int simple_dec(const char* nonnull s, intmax_t* nonnull out)
 
 static intmax_t eval_str(ap* nonnull a, const char* nullable s, int depth)
 {
-        if (!s || !*s)
+        if (!s || !*s || a->noeval)
                 return 0;
         intmax_t simple;
         if (simple_dec(s, &simple))
@@ -552,6 +552,8 @@ static aval a_primary(ap* nonnull a)
                         return r;
                 }
                 if (!has_sub && name[0] == 'R' && !strcmp(name, "RANDOM")) {
+                        if (a->noeval)
+                                return r;
                         var* nullable rv = var_find(a->sh->scope, name);
                         if (!rv)
                                 rv = var_set(a->sh->scope, name);
@@ -585,12 +587,15 @@ static aval a_primary(ap* nonnull a)
                                 r.val = elem_value(a, v, 0, 0, 1, sub, a->depth);
                                 return r;
                         }
-                        int err = 0;
-                        char* nonnull subexp = expand_to_string(a->sh, sub);
-                        intmax_t idx = arith_depth(a->sh, subexp, a->depth + 1, &err);
-                        free(subexp);
-                        if (err)
-                                a->err = 1;
+                        intmax_t idx = 0;
+                        if (!a->noeval) {
+                                int err = 0;
+                                char* nonnull subexp = expand_to_string(a->sh, sub);
+                                idx = arith_depth(a->sh, subexp, a->depth + 1, &err);
+                                free(subexp);
+                                if (err)
+                                        a->err = 1;
+                        }
                         r.has_idx = 1;
                         r.idx = idx;
                         if (!v) {

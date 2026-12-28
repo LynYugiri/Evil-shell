@@ -2411,7 +2411,7 @@ static command* nonnull parse_command_impl(parser* nonnull p)
                         /* only if it looks like a plain name */
                         int ok = 1;
                         for (const char* nonnull q = w; *q; q++)
-                                if (!(isalnum((unsigned char)*q) || strchr("_.:-+@/", *q))) {
+                                if (!(isalnum((unsigned char)*q) || strchr("_.:-+@/#", *q))) {
                                         ok = 0;
                                         break;
                                 }

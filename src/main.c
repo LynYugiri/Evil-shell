@@ -31,6 +31,12 @@ static int repl(shell* nonnull sh)
                 char* nonnull prompt = sh_prompt_expand_ex(sh, raw, evil_readline_is_enabled());
                 char* nullable line = evil_readline_read(prompt);
                 free(prompt);
+                if (sh->xs.exn_kind == EXN_EXIT) {
+                        status = sh->xs.exn_code;
+                        sh->xs.exn_kind = EXN_NONE;
+                        free(line);
+                        break;
+                }
                 if (!line)
                         break;
                 char* nullable processed = NULL;
@@ -345,6 +351,7 @@ int main(int argc, char* nullable* nonnull argv)
         if (interactive) {
                 setopt_set_by_name(&sh, "history", 1);
                 setopt_set_by_name(&sh, "histexpand", 1);
+                sh.shopts.expand_aliases = 1;
         }
         if (interactive && !var_find(sh.globals, "PS1")) {
                 /* bash only gives PS1 a default in interactive shells */

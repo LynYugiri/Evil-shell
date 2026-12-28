@@ -429,8 +429,10 @@ int evil_history_command(shell* nonnull sh, int argc, char* nullable* nonnull ar
         int i = 1;
         for (; i < argc; i++) {
                 const char* nonnull a = argv[i];
-                if (!strcmp(a, "--"))
+                if (!strcmp(a, "--")) {
+                        i++;
                         break;
+                }
                 if (a[0] != '-' || !a[1] || a[1] == '-')
                         break;
                 for (const char* nonnull q = a + 1; *q; q++) {
@@ -799,8 +801,10 @@ int evil_fc_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         int i = 1;
         for (; i < argc; i++) {
                 const char* nonnull a = argv[i];
-                if (!strcmp(a, "--"))
+                if (!strcmp(a, "--")) {
+                        i++;
                         break;
+                }
                 if (a[0] != '-' || !a[1] || a[1] == '-')
                         break;
                 if (fc_arg_is_number(a))

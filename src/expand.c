@@ -923,25 +923,51 @@ static void remove_suffix(shell* nonnull sh, char* nonnull* nonnull sp, const ch
         *sp = n;
 }
 
-static void sb_put_repl(strbuf* nonnull out, const char* nonnull repl, const char* nonnull match, size_t mlen)
+/* bash's strcreplace(): \& is a literal &, \\ a literal backslash, an
+ * unescaped & is the match when patsub_replacement is enabled. The parser
+ * leaves WCF_REPL backslash escapes in the word; rq marks quoted characters. */
+static void sb_put_repl(strbuf* nonnull out, const char* nonnull repl, const unsigned char* nullable rq,
+                        int expand, const char* nonnull match, size_t mlen)
 {
-        /* bash's strcreplace(): \& is a literal &, \\ a literal backslash,
-         * an unescaped & is the match. Other backslashes are literal (they
-         * may come from a variable value). */
-        for (const char* nonnull p = repl; *p; p++) {
-                if (*p == '\\' && (p[1] == '&' || p[1] == '\\')) {
-                        sb_putc(out, p[1]);
-                        p++;
-                } else if (*p == '&') {
+        for (size_t i = 0; repl[i];) {
+                char c = repl[i];
+                if (c == '\\') {
+                        char n = repl[i + 1];
+                        if (n == '&' || n == '\\') {
+                                if (expand || (!rq || (!rq[i] && !rq[i + 1]))) {
+                                        sb_putc(out, n);
+                                        i += 2;
+                                        continue;
+                                }
+                        }
+                        sb_putc(out, c);
+                        i++;
+                } else if (c == '&' && expand) {
                         sb_putn(out, match, mlen);
+                        i++;
                 } else {
-                        sb_putc(out, *p);
+                        sb_putc(out, c);
+                        i++;
                 }
         }
 }
 
+/* quote_string_for_repl(): quoted & and \ are escaped with a backslash so
+ * strcreplace() treats them literally */
+static char* nonnull patsub_prepare_repl(const char* nonnull repl, const unsigned char* nullable rq)
+{
+        strbuf b;
+        sb_init(&b);
+        for (size_t i = 0; repl[i]; i++) {
+                if (rq && rq[i] && (repl[i] == '&' || repl[i] == '\\'))
+                        sb_putc(&b, '\\');
+                sb_putc(&b, repl[i]);
+        }
+        return sb_finish(&b);
+}
+
 static void replace_pat(shell* nonnull sh, char* nonnull* nonnull sp, const char* nonnull pat, const unsigned char* nonnull q,
-                        const char* nonnull repl, int global, int mode)
+                        const char* nonnull repl, const unsigned char* nullable rq, int expand, int global, int mode)
 {
         char* nonnull s = *sp;
         strbuf out;
@@ -949,7 +975,7 @@ static void replace_pat(shell* nonnull sh, char* nonnull* nonnull sp, const char
 
         if (!s[0] && pat[0] &&
             (sh->shopts.extglob ? sh_match_extglob(pat, q, "") : sh_match(pat, q, ""))) {
-                sb_put_repl(&out, repl, s, 0);
+                sb_put_repl(&out, repl, rq, expand, s, 0);
                 sc_free(sh, s);
                 *sp = sc_take(sh, sb_finish(&out));
                 return;
@@ -962,11 +988,11 @@ static void replace_pat(shell* nonnull sh, char* nonnull* nonnull sp, const char
                                   : sh_match_suffix_start(pat, q, s, total, sh->shopts.extglob, 1);
                 if (best != SIZE_MAX) {
                         if (mode == 1) {
-                                sb_put_repl(&out, repl, s, best);
+                                sb_put_repl(&out, repl, rq, expand, s, best);
                                 sb_puts(&out, s + best);
                         } else {
                                 sb_putn(&out, s, best);
-                                sb_put_repl(&out, repl, s + best, total - best);
+                                sb_put_repl(&out, repl, rq, expand, s + best, total - best);
                         }
                         sc_free(sh, s);
                         *sp = sc_take(sh, sb_finish(&out));
@@ -985,7 +1011,7 @@ static void replace_pat(shell* nonnull sh, char* nonnull* nonnull sp, const char
                 int changed = 0;
                 while (i < total) {
                         if (plen && i + plen <= total && !memcmp(s + i, pat, plen)) {
-                                sb_put_repl(&out, repl, s + i, plen);
+                                sb_put_repl(&out, repl, rq, expand, s + i, plen);
                                 i += plen;
                                 changed = 1;
                                 if (!global) {
@@ -1028,7 +1054,7 @@ static void replace_pat(shell* nonnull sh, char* nonnull* nonnull sp, const char
                         mcj = ends[ci];
                 }
                 if (mcj) {
-                        sb_put_repl(&out, repl, s + i, bd[mcj] - i);
+                        sb_put_repl(&out, repl, rq, expand, s + i, bd[mcj] - i);
                         ci = mcj;
                         changed = 1;
                         if (!global) {
@@ -1907,10 +1933,17 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
 
         if (op[0] == '/') {
                 unsigned char* nullable q = NULL;
+                unsigned char* nullable rq = NULL;
                 char* nonnull pat;
                 char* nonnull repl;
                 pat = expand_pattern_word(sh, argword, &q);
-                repl = replword ? expand_word_to_string_ir(sh, replword) : xstrdup("");
+                repl = replword ? expand_pattern_word(sh, replword, &rq) : xstrdup("");
+                int expand = sh->shopts.patsub_replacement;
+                if (expand) {
+                        char* nonnull prep = patsub_prepare_repl(repl, rq);
+                        free(repl);
+                        repl = prep;
+                }
                 int global = op[1] == '/';
                 int mode = 0;
                 if (op[1] == '#')
@@ -1918,9 +1951,10 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                 else if (op[1] == '%')
                         mode = 2;
                 for (size_t k = 0; k < v->n; k++)
-                        replace_pat(sh, &v->v[k], pat, q, repl, global, mode);
+                        replace_pat(sh, &v->v[k], pat, q, repl, expand ? NULL : rq, expand, global, mode);
                 free(pat);
                 free(q);
+                free(rq);
                 free(repl);
                 return;
         }
@@ -2030,18 +2064,17 @@ static void apply_ops(expctx* nonnull e, pref* nonnull r, const char* nonnull in
                         intmax_t o = off;
                         if (o < 0)
                                 o += len;
+                        if (o < 0 || o > len) {
+                                /* offset out of range: empty, even with a negative length */
+                                pval_free(v);
+                                return;
+                        }
                         intmax_t cnt = has_len ? llen : len - o;
-                        if (o < 0) {
-                                /* offset before start: empty */
-                                o = len;
-                                cnt = 0;
-                        } else if (cnt < 0) {
+                        if (cnt < 0) {
                                 cnt = len - o + cnt;
                                 if (cnt < 0)
                                         sh_error(sh, 1, "substring expression < 0");
                         }
-                        if (o > len)
-                                o = len;
                         if (o + cnt > len)
                                 cnt = len - o;
                         pval tmp = {0};
@@ -3742,8 +3775,11 @@ int sh_eval_subscript(shell* nonnull sh, const char* nullable sub, intmax_t* non
                 return 1; /* quotes stay literal in arithmetic (bash) */
         char* nonnull se = expand_to_string(sh, sub);
         if (!*se) {
+                /* `a[$unset]' expands to an empty arithmetic expression = 0;
+                 * only a literal empty subscript `a[]' is rejected above */
                 free(se);
-                return 2;
+                *out = 0;
+                return 0;
         }
         int err = 0;
         intmax_t idx = arith_eval(sh, se, &err);

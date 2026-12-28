@@ -1392,6 +1392,7 @@ static const shopt_def shopt_defs[] = {
     {"localvar_unset", offsetof(shopt_options, localvar_unset)},
     {"cdable_vars", offsetof(shopt_options, cdable_vars)},
     {"promptvars", offsetof(shopt_options, promptvars)},
+    {"patsub_replacement", offsetof(shopt_options, patsub_replacement)},
 };
 
 static int* nullable shopt_ptr(shell* nonnull sh, const char* nonnull name)

@@ -176,6 +176,7 @@ static int evil_execute_unix_command(int count, int key)
         rl_clear_signals();
         int r = sh_run_top(sh, cmd, 1);
         rl_set_signals();
+        int exiting = sh->xs.exn_kind == EXN_EXIT;
 
         const char* nullable vline = var_get_str(sh->scope, "READLINE_LINE");
         maybe_make_readline_line(vline ? vline : "");
@@ -198,6 +199,10 @@ static int evil_execute_unix_command(int count, int key)
         for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); k++)
                 var_remove(sh->scope, names[k]);
 
+        if (exiting) {
+                rl_done = 1;
+                return 0;
+        }
         if (ce && r != 124)
                 rl_redraw_prompt_last_line();
         else

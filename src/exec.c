@@ -2,6 +2,7 @@
 #include "exec.h"
 
 #include "arith.h"
+#include "astcopy.h"
 #include "builtins.h"
 #include "cond.h"
 #include "expand.h"
@@ -342,8 +343,7 @@ static int job_update_pid(shell* nonnull sh, job* nonnull j, pid_t pid, int st)
                 else if (WIFCONTINUED(st)) {
                         j->pstopped[k] = 0;
                         j->changed = 1;
-                }
-                else {
+                } else {
                         j->pdone[k] = 1;
                         j->pstopped[k] = 0;
                 }
@@ -614,7 +614,7 @@ static int wait_for_pid(shell* nonnull sh, pid_t pid)
                                 }
                 if (!j) {
                         const command* nullable c = sh->ec.bc_cmd;
-                        char* nullable txt = !c ? NULL
+                        char* nullable txt = !c            ? NULL
                                              : c->src_text ? xstrdup(c->src_text)
                                                            : command_to_text(c);
                         job_add(sh, &pid, 1, pg, txt, NULL, 1);
@@ -1087,7 +1087,7 @@ static char* nullable* nonnull build_env(shell* nonnull sh)
                 const char* nullable bt = f->body_text;
                 if (!bt && f->source_text)
                         bt = func_body_text(f->source_text, f->name);
-                char* nonnull body = bt ? xstrdup(bt) : sh_command_to_text(f->body);
+                char* nonnull body = bt ? xstrdup(bt) : sh_command_to_text(f->body->cmd);
                 strbuf b;
                 sb_init(&b);
                 sb_printf(&b, "BASH_FUNC_%s%%%%=() %s", f->name,
@@ -1465,8 +1465,9 @@ void sh_job_init_control(shell* nonnull sh)
 {
         if (!sh->sess.interactive || !sh->opts.monitor)
                 return;
-        int tty = isatty(STDIN_FILENO) ? STDIN_FILENO
-                  : isatty(STDERR_FILENO) ? STDERR_FILENO : -1;
+        int tty = isatty(STDIN_FILENO)    ? STDIN_FILENO
+                  : isatty(STDERR_FILENO) ? STDERR_FILENO
+                                          : -1;
         if (tty < 0)
                 return;
         sh->proc.tty = tty;
@@ -2514,7 +2515,7 @@ static void expand_array_values(shell* nonnull sh, word_list* nullable values,
                 const char* nullable ke = NULL;
                 int eapp = 0;
                 int assign_form = raw[0] == '[' &&
-                                   array_elem_split(raw, &ke, &eapp) != NULL;
+                                  array_elem_split(raw, &ke, &eapp) != NULL;
                 if (assign_form) {
                         /* [key]=value elements expand as assignment words:
                          * no field splitting, no pathname expansion */
@@ -2730,6 +2731,29 @@ func_entry* nullable sh_find_function(const shell* nonnull sh, const char* nonnu
         return NULL;
 }
 
+static func_body* nonnull func_body_new(command* nonnull cmd, redirect* nullable redirs)
+{
+        func_body* nonnull fb = xmalloc(sizeof(*fb));
+        stinit_size(&fb->a, 64);
+        fb->refs = 1;
+        fb->cmd = astcopy_command(&fb->a, cmd);
+        fb->redirs = astcopy_redirects(&fb->a, redirs);
+        return fb;
+}
+
+static void func_body_ref(func_body* nonnull fb)
+{
+        fb->refs++;
+}
+
+static void func_body_unref(func_body* nonnull fb)
+{
+        if (--fb->refs == 0) {
+                arena_destroy(&fb->a);
+                free(fb);
+        }
+}
+
 int sh_unset_function(shell* nonnull sh, const char* nonnull name)
 {
         func_entry* nullable* nonnull pp = &sh->cmds.functions;
@@ -2741,6 +2765,7 @@ int sh_unset_function(shell* nonnull sh, const char* nonnull name)
                                 return 1;
                         }
                         *pp = d->next;
+                        func_body_unref(d->body);
                         free(d->name);
                         free(d->source);
                         free(d->source_text);
@@ -2761,14 +2786,16 @@ static int define_function(shell* nonnull sh, const char* nonnull name, command*
                 warnx_("%s: readonly function", name);
                 return 1;
         }
+        func_body* nonnull nb = func_body_new(body, redirs);
         if (!f) {
                 f = xcalloc(1, sizeof(*f));
                 f->name = xstrdup(name);
                 f->next = sh->cmds.functions;
                 sh->cmds.functions = f;
+        } else {
+                func_body_unref(f->body);
         }
-        f->body = body;
-        f->redirs = redirs;
+        f->body = nb;
         f->line = line;
         free(f->source_text);
         f->source_text = src_text ? xstrdup(src_text) : NULL;
@@ -2779,7 +2806,6 @@ static int define_function(shell* nonnull sh, const char* nonnull name, command*
         if (!src || !*src)
                 src = sh->cf.argv0; /* -c functions come from $0 (bash) */
         f->source = xstrdup(src ? src : "");
-        sh->ar.keep = 1;
         return 0;
 }
 
@@ -2986,6 +3012,9 @@ static int exec_function_call(shell* nonnull sh, func_entry* nonnull fn, int arg
                 }
         }
 
+        func_body* nonnull fb = fn->body;
+        func_body_ref(fb);
+
         var_scope* nonnull fnscope = scope_new(sh->scope);
         sh->cf.argv = argc > 1 ? &argv[1] : NULL;
         sh->cf.argc = argc - 1;
@@ -3002,8 +3031,8 @@ static int exec_function_call(shell* nonnull sh, func_entry* nonnull fn, int arg
         int pmark = procsub_mark(sh);
         redir_save fsv = {0};
         int fsaved = 0;
-        if (fn->redirs) {
-                if (apply_redirects(sh, fn->redirs, &fsv) < 0) {
+        if (fb->redirs) {
+                if (apply_redirects(sh, fb->redirs, &fsv) < 0) {
                         sh->xs.exn = f.prev;
                         sh->nest.loop = save_loop;
                         sh->cf.funcname = save_fn;
@@ -3016,6 +3045,7 @@ static int exec_function_call(shell* nonnull sh, func_entry* nonnull fn, int arg
                                 sh_getopts_restore(sh, gs);
                         scope_free(fnscope);
                         procsub_close(sh, pmark);
+                        func_body_unref(fb);
                         return 1;
                 }
                 save_stack_push(&fsv);
@@ -3042,7 +3072,7 @@ static int exec_function_call(shell* nonnull sh, func_entry* nonnull fn, int arg
         }
         int st = 0;
         if (setjmp(f.jb) == 0) {
-                st = exec_command(sh, fn->body);
+                st = exec_command(sh, fb->cmd);
         } else {
                 exn_unwind(sh, &f);
                 fsaved = 0;
@@ -3068,6 +3098,7 @@ static int exec_function_call(shell* nonnull sh, func_entry* nonnull fn, int arg
                         if (args_frame)
                                 args_frame_pop(sh);
                         sh->cf.main_frames = save_main;
+                        func_body_unref(fb);
                         rethrow(sh);
                 }
         }
@@ -3103,6 +3134,7 @@ static int exec_function_call(shell* nonnull sh, func_entry* nonnull fn, int arg
         if (var_find_local_raw(fnscope, "OPTIND"))
                 sh_getopts_restore(sh, gs);
         scope_free(fnscope);
+        func_body_unref(fb);
         return st;
 }
 
@@ -3370,11 +3402,11 @@ int sh_run_builtin_argv(shell* nonnull sh, int argc, char* nullable* nonnull arg
 /* DEBUG trap: runs before each simple command with $1 = line number */
 static int exec_text_at(shell* nonnull sh, const char* nonnull text, int line_base);
 
-static void run_debug_trap(shell* nonnull sh, int line)
+static int run_debug_trap(shell* nonnull sh, int line)
 {
         const char* nullable action = sh_get_trap(sh, TRAP_DEBUG);
         if (!action || !*action || action[0] == '-' || sh->ts.in_trap)
-                return;
+                return 0;
         /* like ERR: visible at the depth where it was set, or deeper
          * with functrace (set -T) */
         int dbg_depth = 0;
@@ -3383,24 +3415,23 @@ static void run_debug_trap(shell* nonnull sh, int line)
                         dbg_depth = sh->ts.traps[i].set_depth;
         if (sh->cf.func_depth != dbg_depth && !sh->opts.functrace &&
             !sh->shopts.extdebug)
-                return;
+                return 0;
         char* nullable* nullable save_argv = sh->cf.argv;
         int save_argc = sh->cf.argc;
         char* nullable* nullable save_aalloc = sh->cf.argv_alloc;
         size_t save_acap = sh->cf.argv_alloc_len;
-        char buf[32];
-        char* nonnull args[1] = {buf};
-        snprintf(buf, sizeof(buf), "%d", line);
-        sh->cf.argv = args;
-        sh->cf.argc = 1;
+        /* bash calls the DEBUG trap with no positional parameters */
+        sh->cf.argv = NULL;
+        sh->cf.argc = 0;
         sh->cf.argv_alloc = NULL; /* borrowed */
         sh->cf.argv_alloc_len = 0;
         int save = sh->lc.status;
         sh->ts.in_trap = 1;
-        exec_text_at(sh, action, line > 0 ? line : 1);
+        int st = exec_text_at(sh, action, line > 0 ? line : 1);
         sh->ts.in_trap = 0;
         sh->lc.status = save;
         positional_restore(sh, save_argv, save_argc, save_aalloc, save_acap);
+        return st;
 }
 
 static int exec_simple(shell* nonnull sh, command* nonnull c);
@@ -3618,7 +3649,8 @@ static int exec_pipeline(shell* nonnull sh, command* nonnull c)
         int prev_read = -1;
         int last_here = 0;
         pid_t pgid = sh->sess.async_child && sh->opts.monitor && sh->sess.job_pgid > 0
-                         ? sh->sess.job_pgid : -1;
+                         ? sh->sess.job_pgid
+                         : -1;
         for (int i = 0; i < n; i++) {
                 int fds[2] = {-1, -1};
                 if (i < n - 1 && pipe(fds) < 0) {
@@ -4859,7 +4891,8 @@ static job* nullable job_find_stopped(shell* nonnull sh, const char* nonnull nam
                 int match = 0;
                 for (int k = 0; k < j->npids && !match; k++) {
                         const char* nonnull s = j->pcmd && j->pcmd[k] ? j->pcmd[k]
-                                                 : j->cmd ? j->cmd : "";
+                                                : j->cmd              ? j->cmd
+                                                                      : "";
                         if (!strcmp(mode, "exact"))
                                 match = !strcmp(s, name);
                         else if (!strcmp(mode, "substring"))
@@ -4877,8 +4910,13 @@ static int exec_simple(shell* nonnull sh, command* nonnull c)
 {
         int pmark = procsub_mark(sh);
         set_bash_command(sh, c);
-        if (sh->ts.ntrap_entries)
-                run_debug_trap(sh, c->line);
+        if (sh->ts.ntrap_entries) {
+                int dbgst = run_debug_trap(sh, c->line);
+                if (sh->shopts.extdebug && dbgst != 0) {
+                        procsub_close(sh, pmark);
+                        return dbgst;
+                }
+        }
         char* nullable words_small[8];
         strvec words;
         sv_init(&words);
@@ -5479,12 +5517,10 @@ static int exec_text_core_arena(shell* nonnull sh, const char* nullable text, ar
                 arena_init(&local);
                 a = &local;
         }
-        int save_keep = sh->ar.keep;
         arena* nullable save_arena = sh->ar.cur;
         int save_resume = sh->xs.resume_top;
         int save_abort = sh->xs.resume_abort;
         sh->ar.cur = a;
-        sh->ar.keep = 0;
         sh->xs.resume_top = resume_mode >= 1;
         sh->xs.resume_abort = resume_mode >= 2;
 
@@ -5574,19 +5610,11 @@ static int exec_text_core_arena(shell* nonnull sh, const char* nullable text, ar
                         st = exec_command(sh, c);
                 }
         }
-        if (sh->ar.keep) {
-                /* function bodies point into this arena: never free it.
-                 * For the reused arena, abandon the old blocks (still alive)
-                 * and start fresh so a later flush cannot free them. */
-                if (reuse)
-                        stinit(reuse);
-        } else if (reuse) {
+        if (reuse)
                 arena_reset(reuse); /* stflush: keep blocks for the next input */
-        } else {
+        else
                 arena_destroy(a);
-        }
         sh->ar.cur = save_arena;
-        sh->ar.keep = save_keep;
         sh->xs.resume_top = save_resume;
         sh->xs.resume_abort = save_abort;
         sh->ec.bc_cmd = NULL;
@@ -5716,10 +5744,8 @@ static int reader_unit(shell* nonnull sh, parse_input* nonnull pi, size_t* nonnu
                 arena_init(&local);
                 a = &local;
         }
-        int save_keep = sh->ar.keep;
         arena* nullable save_arena = sh->ar.cur;
         sh->ar.cur = a;
-        sh->ar.keep = 0;
 
         exn_frame f;
         exn_push(sh, &f);
@@ -5806,16 +5832,11 @@ static int reader_unit(shell* nonnull sh, parse_input* nonnull pi, size_t* nonnu
         sh->xs.resume_top = save_resume;
         sh->xs.resume_abort = save_abort;
         free(subs.v);
-        if (top) {
-                if (sh->ar.keep)
-                        stinit(&sh->ar.main); /* function bodies live on */
-                else
-                        arena_reset(&sh->ar.main);
-        } else if (!sh->ar.keep) {
+        if (top)
+                arena_reset(&sh->ar.main);
+        else
                 arena_destroy(&local);
-        }
         sh->ar.cur = save_arena;
-        sh->ar.keep = save_keep;
         sh->ec.bc_cmd = NULL;
         return st;
 }

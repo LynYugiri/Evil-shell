@@ -452,12 +452,19 @@ static int valid_ref_target(const char* nullable s)
 
 void sh_print_func_def(const func_entry* nonnull f)
 {
-        if (f->body && f->body->type == CMD_GROUP && !f->body->redirs &&
-            f->body->u.group.sub && f->body->u.group.sub->type == CMD_SIMPLE) {
+        command* nonnull body_cmd = f->body->cmd;
+        if (body_cmd->type == CMD_GROUP && !body_cmd->redirs &&
+            body_cmd->u.group.sub && body_cmd->u.group.sub->type == CMD_SIMPLE) {
                 printf("%s () \n{ \n", f->name);
-                char* nonnull body = sh_command_to_text(f->body->u.group.sub);
+                char* nonnull body = sh_command_to_text(body_cmd->u.group.sub);
                 printf("    %s\n}\n", body);
                 free(body);
+                return;
+        }
+        printf("%s () \n", f->name);
+        if (f->body_text) {
+                /* canonical bash header + original body text */
+                puts(f->body_text);
                 return;
         }
         if (f->source_text) {
@@ -465,8 +472,8 @@ void sh_print_func_def(const func_entry* nonnull f)
                 puts(f->source_text);
                 return;
         }
-        printf("%s ()\n{\n", f->name);
-        char* nonnull body = sh_command_to_text(f->body);
+        printf("{\n");
+        char* nonnull body = sh_command_to_text(body_cmd);
         if (!body || strstr(body, "..."))
                 printf("\t: # body not representable as text\n");
         else
