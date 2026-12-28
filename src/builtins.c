@@ -2,6 +2,7 @@
 #include "builtins.h"
 
 #include "arith.h"
+#include "evil_readline.h"
 #include "exec.h"
 #include "expand.h"
 #ifndef EVIL_ENABLE_HELP
@@ -1002,8 +1003,32 @@ static void print_options(shell* nonnull sh, int reusable)
         }
 }
 
+/* set -o emacs/vi: the two modes are mutually exclusive and drive readline */
+static void set_editing_option(shell* nonnull sh, const char* nonnull name, int on)
+{
+        int is_vi = !strcmp(name, "vi");
+        int* nullable em = set_extra_opt_ptr(sh, "emacs", 1);
+        int* nullable vi = set_extra_opt_ptr(sh, "vi", 1);
+        if (on) {
+                if (em)
+                        *em = is_vi ? 0 : 1;
+                if (vi)
+                        *vi = is_vi ? 1 : 0;
+                evil_readline_set_editing_mode(is_vi);
+        } else {
+                if (is_vi && vi)
+                        *vi = 0;
+                else if (!is_vi && em)
+                        *em = 0;
+        }
+}
+
 static int set_named_option(shell* nonnull sh, const char* nonnull name, int on)
 {
+        if (!strcmp(name, "emacs") || !strcmp(name, "vi")) {
+                set_editing_option(sh, name, on);
+                return 1;
+        }
         int* nullable p = set_option_ptr(sh, name);
         if (!p) {
                 int known = 0;
@@ -1366,6 +1391,7 @@ static const shopt_def shopt_defs[] = {
     {"localvar_inherit", offsetof(shopt_options, localvar_inherit)},
     {"localvar_unset", offsetof(shopt_options, localvar_unset)},
     {"cdable_vars", offsetof(shopt_options, cdable_vars)},
+    {"promptvars", offsetof(shopt_options, promptvars)},
 };
 
 static int* nullable shopt_ptr(shell* nonnull sh, const char* nonnull name)
@@ -1375,6 +1401,18 @@ static int* nullable shopt_ptr(shell* nonnull sh, const char* nonnull name)
                         return (int*)((char*)&sh->shopts + shopt_defs[i].offset);
         return NULL;
 }
+
+int shell_shopt_on(const shell* nonnull sh, const char* nonnull name)
+{
+        for (size_t i = 0; i < sizeof(shopt_defs) / sizeof(shopt_defs[0]); i++)
+                if (!strcmp(shopt_defs[i].name, name))
+                        return *(const int*)((const char*)&sh->shopts + shopt_defs[i].offset);
+        for (const extra_opt* nullable e = sh->extra_opts; e; e = e->next)
+                if (e->kind == 0 && !strcmp(e->name, name))
+                        return e->on;
+        return 0;
+}
+
 
 int bi_shopt(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
@@ -4470,9 +4508,20 @@ int bi_suspend(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         }
 
 STUB(bi_logout, "logout: not a login shell")
-STUB(bi_fc, "fc: history not supported")
-STUB(bi_history, "history: history not supported")
-STUB(bi_bind, "bind: line editing not supported")
+int bi_bind(shell* nonnull sh, int argc, char* nullable* nonnull argv)
+{
+        return evil_bind_command(sh, argc, argv);
+}
+
+int bi_history(shell* nonnull sh, int argc, char* nullable* nonnull argv)
+{
+        return evil_history_command(sh, argc, argv);
+}
+
+int bi_fc(shell* nonnull sh, int argc, char* nullable* nonnull argv)
+{
+        return evil_fc_command(sh, argc, argv);
+}
 static int is_disabled(const shell* nonnull sh, const char* nonnull name)
 {
         for (size_t i = 0; i < sh->cmds.disabled.len; i++)
@@ -5118,6 +5167,10 @@ void shopt_set_by_name(shell* nonnull sh, const char* nonnull name, int on)
 
 void setopt_set_by_name(shell* nonnull sh, const char* nonnull name, int on)
 {
+        if (!strcmp(name, "emacs") || !strcmp(name, "vi")) {
+                set_editing_option(sh, name, on);
+                return;
+        }
         int* nullable p = set_option_ptr(sh, name);
         if (!p)
                 p = set_extra_opt_ptr(sh, name, 1);

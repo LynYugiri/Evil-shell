@@ -32,7 +32,7 @@ def extract_marked(raw, begin=MARK_BEGIN, end=MARK_END):
 class Session:
     """An interactive shell running on a controlled PTY."""
 
-    def __init__(self, shell, timeout=5):
+    def __init__(self, shell, timeout=5, env_extra=None, prompt=None, cont_prompt=None):
         self.shell = os.path.abspath(shell)
         self.home = tempfile.mkdtemp(prefix="evil-pty-")
         self.timeout = timeout
@@ -55,6 +55,11 @@ class Session:
         )
         for name in ("PROMPT_COMMAND", "PS0"):
             env.pop(name, None)
+        if env_extra:
+            env.update(env_extra)
+        self.prompt = prompt if prompt is not None else env.get("PS1", PROMPT)
+        self.cont_prompt = (cont_prompt if cont_prompt is not None
+                            else env.get("PS2", CONT_PROMPT))
         self.child = pexpect.spawn(
             self.shell,
             ["--norc", "--noprofile", "-i"],
@@ -68,11 +73,11 @@ class Session:
         self.expect_prompt()
 
     def expect_prompt(self, timeout=None):
-        self.child.expect_exact(PROMPT, timeout=timeout or self.timeout)
+        self.child.expect_exact(self.prompt, timeout=timeout or self.timeout)
         return self.child.before
 
     def expect_cont(self, timeout=None):
-        self.child.expect_exact(CONT_PROMPT, timeout=timeout or self.timeout)
+        self.child.expect_exact(self.cont_prompt, timeout=timeout or self.timeout)
         return self.child.before
 
     def send(self, data):

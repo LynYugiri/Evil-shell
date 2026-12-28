@@ -6000,6 +6000,7 @@ void shell_init(shell* nonnull sh, char* nullable* nonnull envp)
         sh->globals = scope_new(NULL);
         sh->scope = sh->globals;
         sh->cf.argv0 = xstrdup("evil");
+        sh->sess.cmd_number = 1;
         sh->ps.nest_max = 5000;
         sh->rand_state = (unsigned)time(NULL) ^ ((unsigned)getpid() << 16);
         sh->start_time = time(NULL);

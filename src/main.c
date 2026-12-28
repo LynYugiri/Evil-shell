@@ -16,17 +16,34 @@ static int repl(shell* nonnull sh)
         for (;;) {
                 if (sh->opts.notify)
                         sh_jobs_notify(sh);
+                if (pending.len == 0) {
+                        int pcst = evil_prompt_run_command(sh);
+                        if (sh->xs.exn_kind == EXN_EXIT || sh->xs.exn_kind == EXN_FATAL) {
+                                status = pcst;
+                                sh->xs.exn_kind = EXN_NONE;
+                                break;
+                        }
+                }
                 const char* nullable raw = pending.len ? var_get_str(sh->scope, "PS2")
                                                        : var_get_str(sh->scope, "PS1");
                 if (!raw)
                         raw = pending.len ? "> " : "$ ";
-                char* nonnull prompt = sh_prompt_expand(sh, raw);
+                char* nonnull prompt = sh_prompt_expand_ex(sh, raw, evil_readline_is_enabled());
                 char* nullable line = evil_readline_read(prompt);
                 free(prompt);
                 if (!line)
                         break;
-                if (*line && pending.len == 0)
-                        evil_readline_add_history(line);
+                char* nullable processed = NULL;
+                int hr = evil_history_pre_process(sh, line, 1, &processed);
+                free(line);
+                if (hr == -2)
+                        continue;
+                if (hr < 0) {
+                        sb_free(&pending);
+                        sb_init(&pending);
+                        continue;
+                }
+                line = processed ? processed : xstrdup("");
                 sb_puts(&pending, line);
                 sb_putc(&pending, '\n');
                 free(line);
@@ -51,6 +68,10 @@ static int repl(shell* nonnull sh)
                         sb_init(&pending);
                         continue;
                 }
+                if (shell_option_on(sh, "history"))
+                        evil_history_add_command(sh, pending.s, 0);
+                evil_prompt_print_ps0(sh);
+                sh->sess.cmd_number++;
                 status = sh_run_top(sh, pending.s, 1);
                 sb_free(&pending);
                 sb_init(&pending);
@@ -319,6 +340,12 @@ int main(int argc, char* nullable* nonnull argv)
                 interactive = 1;
         sh.sess.interactive = interactive;
         sh.sess.login = login;
+        if (interactive && !shell_option_on(&sh, "emacs") && !shell_option_on(&sh, "vi"))
+                setopt_set_by_name(&sh, "emacs", 1);
+        if (interactive) {
+                setopt_set_by_name(&sh, "history", 1);
+                setopt_set_by_name(&sh, "histexpand", 1);
+        }
         if (interactive && !var_find(sh.globals, "PS1")) {
                 /* bash only gives PS1 a default in interactive shells */
                 var* nonnull ps1 = var_create(sh.globals, "PS1");
@@ -330,6 +357,8 @@ int main(int argc, char* nullable* nonnull argv)
 
         if (!sh.opts.noexec)
                 run_startup_files(&sh, login, interactive, norc, noprofile, rcfile);
+        if (interactive)
+                evil_history_init(&sh);
 
         if (force_stdin)
                 sh.ps.mode_s = 1;
@@ -403,6 +432,8 @@ int main(int argc, char* nullable* nonnull argv)
                         status = sh.xs.exn_code;
         }
         sh.xs.exn = NULL;
+        if (sh.sess.interactive)
+                evil_history_save(&sh);
         if (sh.sess.interactive && sh.sess.login && sh.shopts.huponexit)
                 sh_job_hangup_all(&sh);
         fflush(NULL);

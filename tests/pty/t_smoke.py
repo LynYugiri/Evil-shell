@@ -7,6 +7,23 @@ import sys
 from pty_harness import BASH, extract_marked, Session
 
 
+def prompt_scenario(shell):
+    session = Session(shell)
+    try:
+        session.sendline("PROMPT_COMMAND='echo PC:$?'")
+        session.expect_prompt()
+        session.sendline("PS0='<PS0:$?>\\n'")
+        session.expect_prompt()
+        session.sendline("false")
+        session.expect_prompt()
+        session.sendline("echo hi")
+        raw = session.expect_prompt()
+        status = session.exit(0)
+        return {"transcript": raw, "status": status}
+    finally:
+        session.cleanup()
+
+
 def scenario(shell):
     session = Session(shell)
     try:
@@ -43,12 +60,15 @@ def main():
     if len(sys.argv) != 2:
         print(f"usage: {sys.argv[0]} <evil-binary>", file=sys.stderr)
         return 2
-    bash_result = scenario(BASH)
-    evil_result = scenario(sys.argv[1])
-    if bash_result != evil_result:
-        print(f"FAIL t_smoke.py\n  bash: {bash_result}\n  evil: {evil_result}")
-        return 1
-    print(f"PASS t_smoke.py {evil_result}")
+    results = {}
+    for name, fn in (("interactive", scenario), ("prompt", prompt_scenario)):
+        bash_result = fn(BASH)
+        evil_result = fn(sys.argv[1])
+        if bash_result != evil_result:
+            print(f"FAIL t_smoke.py/{name}\n  bash: {bash_result}\n  evil: {evil_result}")
+            return 1
+        results[name] = evil_result
+    print(f"PASS t_smoke.py {results}")
     return 0
 
 

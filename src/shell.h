@@ -247,6 +247,7 @@ typedef struct shopt_options {
         int localvar_inherit;
         int localvar_unset;
         int cdable_vars;
+        int promptvars;
 } shopt_options;
 
 /* getopts internal state; saved around function calls with local OPTIND.
@@ -293,6 +294,7 @@ typedef struct session_state {
         int login;
         int async_child;
         pid_t job_pgid;
+        int cmd_number; /* interactive command number (\#) */
 } session_state;
 
 /* observable results of the last command or expansion ($? $! $_ ...) */

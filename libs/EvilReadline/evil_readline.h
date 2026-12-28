@@ -4,8 +4,13 @@
 
 #include "common.h"
 
+struct shell;
+
 /* Initialize the line-editing layer. Idempotent. */
 void evil_readline_init(void);
+
+/* Whether interactive line editing is compiled in. */
+int evil_readline_is_enabled(void);
 
 /* Read one line using PROMPT. Returns a malloc'd line without its trailing
  * newline, or NULL on EOF/error. The caller owns the returned string. */
@@ -13,5 +18,31 @@ char* nullable evil_readline_read(const char* nonnull prompt);
 
 /* Add one line to the in-memory history list. */
 void evil_readline_add_history(const char* nonnull line);
+
+/* History event number for \! in prompts. */
+int evil_readline_history_number(void);
+
+/* Run PROMPT_COMMAND before a primary prompt; preserves $?. */
+int evil_prompt_run_command(struct shell* nonnull sh);
+
+/* Expand and print PS0 after reading a command, before execution. */
+void evil_prompt_print_ps0(struct shell* nonnull sh);
+
+/* Switch readline editing mode (0 = emacs, 1 = vi). */
+void evil_readline_set_editing_mode(int vi);
+
+/* Implementation of the bind builtin. */
+int evil_bind_command(struct shell* nonnull sh, int argc, char* nullable* nonnull argv);
+
+/* History subsystem (bashhist.c / history / fc). */
+void evil_history_init(struct shell* nonnull sh);
+void evil_history_save(struct shell* nonnull sh);
+void evil_history_add_command(struct shell* nonnull sh, const char* nonnull line, int force);
+int evil_history_pre_process(struct shell* nonnull sh, const char* nonnull line,
+                             int print_changes, char* nullable* nonnull out);
+int evil_history_command(struct shell* nonnull sh, int argc, char* nullable* nonnull argv);
+int evil_fc_command(struct shell* nonnull sh, int argc, char* nullable* nonnull argv);
+/* Queue text for the next readline() call (histverify / histreedit / fc). */
+void evil_readline_reedit(const char* nonnull line);
 
 #endif

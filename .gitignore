@@ -18,3 +18,7 @@
 
 # clangd cache
 /.cache/
+
+# python bytecode
+__pycache__/
+*.pyc

@@ -32,5 +32,7 @@ int sh_is_valid_name(const char* nullable s);
 int sh_eval_subscript(shell* nonnull sh, const char* nullable sub, intmax_t* nonnull out);
 /* expand bash prompt escapes (\u \h \w \$ ...), shared by PS1 and ${x@P} */
 char* nonnull sh_prompt_expand(shell* nonnull sh, const char* nonnull s);
+/* LINE_EDITING enables readline invisible-width markers for \\[ and \\] */
+char* nonnull sh_prompt_expand_ex(shell* nonnull sh, const char* nonnull s, int line_editing);
 
 #endif

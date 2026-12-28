@@ -4,6 +4,7 @@
 #include <sys/random.h>
 
 #include "arith.h"
+#include "evil_readline.h"
 #include "brace.h"
 #include "builtins.h"
 #include "exec.h"
@@ -1450,91 +1451,374 @@ static char* nonnull param_kv(var* nullable vv)
         return sb_finish(&b);
 }
 
-/* bash prompt-string expansion, shared by PS1 and ${var@P} */
-char* nonnull sh_prompt_expand(shell* nonnull sh, const char* nonnull s)
+/* bash prompt-string expansion, shared by PS1 and ${var@P}.  Adapted from
+ * bash's decode_prompt_string() and general.c:polite_directory_format(). */
+static void prompt_put_value(shell* nonnull sh, strbuf* nonnull b, const char* nullable val,
+                             int protect)
+{
+        if (!val)
+                return;
+        if (!protect) {
+                sb_puts(b, val);
+                return;
+        }
+        for (const char* nonnull p = val; *p; p++) {
+                if (*p == '\\' || *p == '$' || *p == '`')
+                        sb_putc(b, '\\');
+                sb_putc(b, *p);
+        }
+}
+
+static char* nonnull prompt_dir(shell* nonnull sh, int base_only)
+{
+        const char* nullable pwd = var_get_str(sh->scope, "PWD");
+        if (!pwd || !*pwd)
+                pwd = ".";
+        const char* nullable home = var_get_str(sh->scope, "HOME");
+        char* nonnull name = xstrdup(pwd);
+        if (base_only) {
+                int is_root = !strcmp(name, "/") || !strcmp(name, "//");
+                size_t hl = home ? strlen(home) : 0;
+                if (!is_root && hl > 1 && !strcmp(home, pwd)) {
+                        free(name);
+                        return xstrdup("~");
+                }
+                if (!is_root && !(home && *home && !strcmp(home, pwd))) {
+                        char* nullable slash = strrchr(name, '/');
+                        if (slash)
+                                memmove(name, slash + 1, strlen(slash + 1) + 1);
+                }
+                return name;
+        }
+        size_t hl = home ? strlen(home) : 0;
+        if (hl > 1 && !strncmp(home, pwd, hl) && (!pwd[hl] || pwd[hl] == '/')) {
+                const char* nonnull rest = pwd + hl;
+                char* nonnull t = xmalloc(strlen(rest) + 2);
+                t[0] = '~';
+                strcpy(t + 1, rest);
+                free(name);
+                name = t;
+        }
+        const char* nullable trim = var_get_str(sh->scope, "PROMPT_DIRTRIM");
+        if (!trim || !*trim)
+                return name;
+        char* nullable endp = NULL;
+        long long nskip = strtoll(trim, &endp, 10);
+        if (!endp || *endp || nskip <= 0)
+                return name;
+        size_t nlen = strlen(name);
+        if (nlen == 0)
+                return name;
+        char* nullable nbeg = name;
+        if (name[0] == '~') {
+                for (nbeg = name; *nbeg; nbeg++)
+                        if (*nbeg == '/') {
+                                nbeg++;
+                                break;
+                        }
+        }
+        if (*nbeg == 0)
+                return name;
+        int ndirs = 0;
+        for (char* nullable q = nbeg; *q; q++)
+                if (*q == '/')
+                        ndirs++;
+        if (ndirs < nskip)
+                return name;
+        char* nullable nend = name + nlen;
+        char* nullable ntail = (*nend == '/') ? nend : nend - 1;
+        for (; ntail > nbeg; ntail--) {
+                if (*ntail == '/')
+                        nskip--;
+                if (nskip == 0)
+                        break;
+        }
+        if (ntail == nbeg)
+                return name;
+        if ((long)(ntail - nbeg) <= 3)
+                return name;
+        size_t prefix = (size_t)(nbeg - name);
+        size_t taillen = strlen(ntail);
+        char* nonnull out = xmalloc(prefix + 3 + taillen + 1);
+        memcpy(out, name, prefix);
+        memcpy(out + prefix, "...", 3);
+        memcpy(out + prefix + 3, ntail, taillen + 1);
+        free(name);
+        return out;
+}
+
+static void prompt_version(shell* nonnull sh, strbuf* nonnull b, int full, int protect)
+{
+        const char* nullable v = var_get_str(sh->scope, "BASH_VERSION");
+        if (!v)
+                v = "5.3.0";
+        size_t len = strcspn(v, "(-");
+        if (!full) {
+                const char* nullable dot = memchr(v, '.', len);
+                if (dot) {
+                        const char* nullable dot2 = memchr(dot + 1, '.', len - (size_t)(dot + 1 - v));
+                        if (dot2)
+                                len = (size_t)(dot2 - v);
+                }
+        }
+        char buf[64];
+        if (len >= sizeof(buf))
+                len = sizeof(buf) - 1;
+        memcpy(buf, v, len);
+        buf[len] = '\0';
+        prompt_put_value(sh, b, buf, protect);
+}
+
+static char* nonnull prompt_expand_vars(shell* nonnull sh, const char* nonnull text)
+{
+        if (!*text)
+                return xstrdup("");
+        arena local;
+        arena_init(&local);
+        int ok = 0;
+        word* nullable w = parser_compile_string_word(&local, text, strlen(text),
+                                                      sh->shopts.extglob, sh->opts.braceexpand,
+                                                      WCF_HEREDOC, &ok);
+        if (!ok || !w) {
+                arena_destroy(&local);
+                return xstrdup(text);
+        }
+        char* nonnull r = expand_word_to_string_ir(sh, w);
+        arena_destroy(&local);
+        return r;
+}
+
+char* nonnull sh_prompt_expand_ex(shell* nonnull sh, const char* nonnull s, int line_editing)
 {
         strbuf b;
         sb_init(&b);
-        char host[256] = "";
-        gethostname(host, sizeof(host));
-        for (const char* nonnull p = s; *p; p++) {
-                if (*p != '\\' || !p[1]) {
-                        sb_putc(&b, *p);
+        int protect = sh->shopts.promptvars || sh->opts.posix;
+        const char* nonnull p = s;
+        while (*p) {
+                char c = *p++;
+                if (c == '!' && sh->opts.posix) {
+                        if (*p == '!') {
+                                sb_putc(&b, '!');
+                                p++;
+                        } else {
+                                char num[32];
+                                snprintf(num, sizeof(num), "%d", evil_readline_history_number());
+                                prompt_put_value(sh, &b, num, protect);
+                        }
                         continue;
                 }
-                p++;
-                switch (*p) {
-                case 'u': {
-                        const char* nullable u = var_get_str(sh->scope, "USER");
-                        if (!u) {
-                                struct passwd* nullable pw = getpwuid(getuid());
-                                u = pw ? pw->pw_name : "";
-                        }
-                        sb_puts(&b, u);
+                if (c != '\\') {
+                        sb_putc(&b, c);
+                        continue;
+                }
+                if (!*p) {
+                        sb_putc(&b, '\\');
                         break;
                 }
-                case 'h':
-                case 'H': {
-                        char h[256];
-                        snprintf(h, sizeof(h), "%s", host);
-                        if (*p == 'h') {
-                                char* nullable dot = strchr(h, '.');
-                                if (dot)
-                                        *dot = 0;
+                char e = *p++;
+                switch (e) {
+                case '0':
+                case '1':
+                case '2':
+                case '3':
+                case '4':
+                case '5':
+                case '6':
+                case '7': {
+                        unsigned int n = (unsigned int)(e - '0');
+                        int cnt = 1;
+                        while (cnt < 3 && *p >= '0' && *p <= '7') {
+                                n = n * 8 + (unsigned int)(*p - '0');
+                                p++;
+                                cnt++;
                         }
-                        sb_puts(&b, h);
+                        if (n != 0)
+                                sb_putc(&b, (int)(n & 0xff));
                         break;
                 }
-                case 'w':
-                case 'W': {
-                        const char* nullable pwd = var_get_str(sh->scope, "PWD");
-                        if (!pwd)
-                                pwd = ".";
-                        const char* nullable home = var_get_str(sh->scope, "HOME");
-                        strbuf t;
-                        sb_init(&t);
-                        if (home && *home && !strncmp(pwd, home, strlen(home)))
-                                sb_printf(&t, "~%s", pwd + strlen(home));
-                        else
-                                sb_puts(&t, pwd);
-                        char* nonnull full = sb_finish(&t);
-                        if (*p == 'W') {
-                                char* nullable slash = strrchr(full, '/');
-                                sb_puts(&b, slash && slash[1] ? slash + 1 : full);
-                        } else {
-                                sb_puts(&b, full);
-                        }
-                        free(full);
-                        break;
-                }
-                case '$':
-                        sb_putc(&b, geteuid() == 0 ? '#' : '$');
-                        break;
-                case 'n':
-                        sb_putc(&b, '\n');
+                case 'a':
+                        sb_putc(&b, '\a');
                         break;
                 case 'e':
                         sb_putc(&b, 27);
                         break;
+                case 'r':
+                        sb_putc(&b, '\r');
+                        break;
                 case '\\':
                         sb_putc(&b, '\\');
                         break;
+                case 'n':
+                        if (line_editing)
+                                sb_putc(&b, '\r');
+                        sb_putc(&b, '\n');
+                        break;
+                case 'u': {
+                        const char* nullable u = NULL;
+                        struct passwd* nullable pw = getpwuid(geteuid());
+                        if (pw)
+                                u = pw->pw_name;
+                        if (!u)
+                                u = var_get_str(sh->scope, "USER");
+                        prompt_put_value(sh, &b, u ? u : "", protect);
+                        break;
+                }
+                case 'h':
+                case 'H': {
+                        char h[256] = "";
+                        gethostname(h, sizeof(h) - 1);
+                        if (e == 'h') {
+                                char* nullable dot = strchr(h, '.');
+                                if (dot)
+                                        *dot = '\0';
+                        }
+                        prompt_put_value(sh, &b, h, protect);
+                        break;
+                }
+                case 'w':
+                case 'W': {
+                        char* nonnull dir = prompt_dir(sh, e == 'W');
+                        prompt_put_value(sh, &b, dir, protect);
+                        free(dir);
+                        break;
+                }
+                case '$': {
+                        char ch = geteuid() == 0 ? '#' : '$';
+                        char tmp[2] = {ch, '\0'};
+                        prompt_put_value(sh, &b, tmp, protect);
+                        break;
+                }
                 case 's':
-                        sb_puts(&b, "evil");
+                        prompt_put_value(sh, &b, "evil", protect);
                         break;
                 case 'v':
-                        sb_puts(&b, "0.1");
+                case 'V':
+                        prompt_version(sh, &b, e == 'V', protect);
                         break;
+                case 'd':
+                case 't':
+                case 'T':
+                case '@':
+                case 'A': {
+                        char buf[128];
+                        time_t now = time(NULL);
+                        struct tm* nullable tm = localtime(&now);
+                        size_t n = 0;
+                        if (!tm) {
+                                memcpy(buf, "??", 3);
+                                n = 2;
+                        } else {
+                                const char* nullable fmt = "%a %b %d";
+                                if (e == 't')
+                                        fmt = "%H:%M:%S";
+                                else if (e == 'T')
+                                        fmt = "%I:%M:%S";
+                                else if (e == '@')
+                                        fmt = "%I:%M %p";
+                                else if (e == 'A')
+                                        fmt = "%H:%M";
+                                n = strftime(buf, sizeof(buf), fmt, tm);
+                        }
+                        buf[sizeof(buf) - 1] = '\0';
+                        prompt_put_value(sh, &b, buf, protect);
+                        (void)n;
+                        break;
+                }
+                case 'D': {
+                        if (*p != '{') {
+                                sb_puts(&b, "\\D");
+                                break;
+                        }
+                        p++;
+                        const char* nonnull fstart = p;
+                        while (*p && *p != '}')
+                                p++;
+                        size_t flen = (size_t)(p - fstart);
+                        if (*p == '}')
+                                p++;
+                        char* nonnull fmt = xmalloc(flen + 1);
+                        memcpy(fmt, fstart, flen);
+                        fmt[flen] = '\0';
+                        if (!*fmt) {
+                                free(fmt);
+                                fmt = xstrdup("%X");
+                        }
+                        char buf[256];
+                        time_t now = time(NULL);
+                        struct tm* nullable tm = localtime(&now);
+                        if (!tm) {
+                                memcpy(buf, "??", 3);
+                        } else {
+                                size_t n = strftime(buf, sizeof(buf), fmt, tm);
+                                if (n == 0)
+                                        buf[0] = '\0';
+                        }
+                        buf[sizeof(buf) - 1] = '\0';
+                        prompt_put_value(sh, &b, buf, protect);
+                        free(fmt);
+                        break;
+                }
+                case 'j': {
+                        int count = 0;
+                        for (job* nullable j = sh->js.jobs; j; j = j->next)
+                                if (!j->done)
+                                        count++;
+                        char num[32];
+                        snprintf(num, sizeof(num), "%d", count);
+                        sb_puts(&b, num);
+                        break;
+                }
+                case '!': {
+                        char num[32];
+                        size_t n = (size_t)evil_readline_history_number();
+                        if (!line_editing && n > 1)
+                                n--;
+                        snprintf(num, sizeof(num), "%zu", n);
+                        sb_puts(&b, num);
+                        break;
+                }
+                case '#': {
+                        char num[32];
+                        snprintf(num, sizeof(num), "%d", sh->sess.cmd_number);
+                        sb_puts(&b, num);
+                        break;
+                }
+                case 'l': {
+                        const char* nullable tty = ttyname(fileno(stdin));
+                        if (tty) {
+                                const char* nullable slash = strrchr(tty, '/');
+                                tty = slash ? slash + 1 : tty;
+                        } else {
+                                tty = "tty";
+                        }
+                        prompt_put_value(sh, &b, tty, protect);
+                        break;
+                }
                 case '[':
+                        if (line_editing)
+                                sb_putc(&b, '\001');
+                        break;
                 case ']':
+                        if (line_editing)
+                                sb_putc(&b, '\002');
                         break;
                 default:
                         sb_putc(&b, '\\');
-                        sb_putc(&b, *p);
+                        sb_putc(&b, e);
                         break;
                 }
         }
-        return sb_finish(&b);
+        char* nonnull decoded = sb_finish(&b);
+        if (!protect)
+                return decoded;
+        char* nonnull expanded = prompt_expand_vars(sh, decoded);
+        free(decoded);
+        return expanded;
+}
+
+char* nonnull sh_prompt_expand(shell* nonnull sh, const char* nonnull s)
+{
+        return sh_prompt_expand_ex(sh, s, sh->sess.interactive);
 }
 
 static void expand_parts(expctx* nonnull e, const word_part* nullable parts);
