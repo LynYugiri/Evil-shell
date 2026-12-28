@@ -35,6 +35,7 @@ void evil_readline_set_editing_mode(int vi);
 int evil_bind_command(struct shell* nonnull sh, int argc, char* nullable* nonnull argv);
 
 /* History subsystem (bashhist.c / history / fc). */
+void evil_history_preinit(struct shell* nonnull sh);
 void evil_history_init(struct shell* nonnull sh);
 void evil_history_save(struct shell* nonnull sh);
 void evil_history_add_command(struct shell* nonnull sh, const char* nonnull line, int force);

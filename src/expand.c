@@ -497,6 +497,10 @@ static char* nonnull option_string(shell* nonnull sh)
                 sb_putc(&b, 'm');
         if (sh->opts.noexec)
                 sb_putc(&b, 'n');
+        if (shell_option_on(sh, "privileged"))
+                sb_putc(&b, 'p');
+        if (sh->opts.restricted)
+                sb_putc(&b, 'r');
         if (sh->opts.onecmd)
                 sb_putc(&b, 't');
         if (sh->opts.nounset)
@@ -511,6 +515,8 @@ static char* nonnull option_string(shell* nonnull sh)
                 sb_putc(&b, 'C');
         if (sh->opts.errtrace)
                 sb_putc(&b, 'E');
+        if (shell_option_on(sh, "histexpand"))
+                sb_putc(&b, 'H');
         if (sh->opts.physical)
                 sb_putc(&b, 'P');
         if (sh->opts.functrace)

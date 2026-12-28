@@ -2325,6 +2325,7 @@ int bi_set(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                 sh->opts.restricted = 1;
                                 break;
                         case 'H':
+                                (void)set_named_option(sh, "histexpand", sign);
                                 break;
                         case 'i':
                                 break;
@@ -2332,6 +2333,7 @@ int bi_set(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                 sh->opts.keyword = sign;
                                 break;
                         case 'p':
+                                (void)set_named_option(sh, "privileged", sign);
                                 break;
                         case 't':
                                 sh->opts.onecmd = sign;

@@ -244,6 +244,30 @@ void evil_history_add_command(shell* nonnull sh, const char* nonnull line, int f
         free(copy);
 }
 
+static void hist_set_default_file(shell* nonnull sh)
+{
+        if (hist_var(sh, "HISTFILE"))
+                return;
+        const char* nullable home = hist_var(sh, "HOME");
+        strbuf b;
+        sb_init(&b);
+        if (home && *home) {
+                sb_printf(&b, "%s/%s", home,
+                          sh->opts.posix ? ".sh_history" : ".bash_history");
+        } else {
+                sb_puts(&b, sh->opts.posix ? ".sh_history" : ".bash_history");
+        }
+        char* nonnull hf = sb_finish(&b);
+        hist_set_var(sh, "HISTFILE", hf);
+        free(hf);
+}
+
+void evil_history_preinit(shell* nonnull sh)
+{
+        if (shell_option_on(sh, "history"))
+                hist_set_default_file(sh);
+}
+
 void evil_history_init(shell* nonnull sh)
 {
         using_history();
@@ -257,20 +281,7 @@ void evil_history_init(shell* nonnull sh)
                 const char* nullable hs = hist_var(sh, "HISTSIZE");
                 hist_set_var(sh, "HISTFILESIZE", hs ? hs : HISTSIZE_DEFAULT);
         }
-        if (!hist_var(sh, "HISTFILE")) {
-                const char* nullable home = hist_var(sh, "HOME");
-                strbuf b;
-                sb_init(&b);
-                if (home && *home) {
-                        sb_printf(&b, "%s/%s", home,
-                                  sh->opts.posix ? ".sh_history" : ".bash_history");
-                } else {
-                        sb_puts(&b, sh->opts.posix ? ".sh_history" : ".bash_history");
-                }
-                char* nonnull hf = sb_finish(&b);
-                hist_set_var(sh, "HISTFILE", hf);
-                free(hf);
-        }
+        hist_set_default_file(sh);
         sync_histsize(sh);
         if (!shell_option_on(sh, "history"))
                 return;

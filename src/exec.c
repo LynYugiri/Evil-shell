@@ -6382,7 +6382,6 @@ void shell_init(shell* nonnull sh, char* nullable* nonnull envp)
                 } else {
                         v->value = xstrdup("evil");
                 }
-                v->attrs |= V_EXPORT;
         }
         /* bash compatibility identity: many scripts gate on these */
         {

@@ -7,6 +7,9 @@
 #include "input.h"
 #include "parser.h"
 
+#include <pwd.h>
+#include <sys/stat.h>
+
 static int repl(shell* nonnull sh)
 {
         strbuf pending;
@@ -132,66 +135,142 @@ static char* nullable find_script_path(const char* nonnull name)
 }
 
 /* bash startup files: profile for login shells, rc for interactive,
- * BASH_ENV for non-interactive shells */
-static void run_startup_files(shell* nonnull sh, int login, int interactive, int norc, int noprofile,
-                              const char* nullable rcfile)
+ * BASH_ENV/ENV for non-interactive/posix shells */
+static char* nonnull tilde_expand_path(shell* nonnull sh, const char* nonnull path)
 {
-        char* nullable home = var_get_str(sh->scope, "HOME");
-        if (login) {
-                if (noprofile)
-                        return;
-                if (file_readable("/etc/profile"))
-                        sh_source(sh, "/etc/profile", 0, NULL);
-                static const char* nullable const profs[] = {".bash_profile", ".bash_login", ".profile", NULL};
-                for (int k = 0; home && profs[k]; k++) {
-                        strbuf b;
-                        sb_init(&b);
-                        sb_printf(&b, "%s/%s", home, profs[k]);
-                        int ok = file_readable(b.s);
-                        char* nonnull path = sb_finish(&b);
-                        if (ok) {
-                                sh_source(sh, path, 0, NULL);
-                                free(path);
-                                break;
-                        }
-                        free(path);
-                }
-                return;
-        }
-        if (interactive) {
-                if (norc)
-                        return;
-                /* system rc for interactive non-login shells (distro SYS_BASHRC) */
-                if (file_readable("/etc/bash.bashrc"))
-                        sh_source(sh, "/etc/bash.bashrc", 0, NULL);
-                if (rcfile) {
-                        sh_source(sh, rcfile, 0, NULL);
-                        return;
-                }
-                if (home) {
-                        /* evil-specific rc takes precedence over .bashrc */
-                        const char* nullable names[] = {".evilrc", ".bashrc", NULL};
-                        for (int k = 0; names[k]; k++) {
+        if (path[0] != '~' || (path[1] && path[1] != '/')) {
+                if (path[0] == '~' && path[1] && path[1] != '/') {
+                        const char* nonnull slash = strchr(path, '/');
+                        size_t n = slash ? (size_t)(slash - path - 1) : strlen(path + 1);
+                        char* nonnull user = xstrndup(path + 1, n);
+                        struct passwd* nullable pw = getpwnam(user);
+                        if (pw) {
                                 strbuf b;
                                 sb_init(&b);
-                                sb_printf(&b, "%s/%s", home, names[k]);
-                                char* nonnull path = sb_finish(&b);
-                                int ok = file_readable(path);
-                                if (ok)
-                                        sh_source(sh, path, 0, NULL);
-                                free(path);
-                                if (ok)
-                                        break;
+                                sb_puts(&b, pw->pw_dir);
+                                if (slash)
+                                        sb_puts(&b, slash);
+                                free(user);
+                                return sb_finish(&b);
                         }
+                        free(user);
                 }
+                return xstrdup(path);
+        }
+        const char* nullable home = var_get_str(sh->scope, "HOME");
+        struct passwd* nullable pw = NULL;
+        if (!home || !*home) {
+                pw = getpwuid(getuid());
+                home = pw ? pw->pw_dir : "";
+        }
+        strbuf b;
+        sb_init(&b);
+        sb_puts(&b, home);
+        if (path[1])
+                sb_puts(&b, path + 1);
+        return sb_finish(&b);
+}
+
+/* maybe_execute_file semantics: return 1 sourced, 0 not found, -1 error */
+static int maybe_execute_file(shell* nonnull sh, const char* nonnull raw)
+{
+        char* nonnull path = tilde_expand_path(sh, raw);
+        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+                int e = errno;
+                if (e != ENOENT)
+                        warnx_("%s: %s", path, strerror(e));
+                free(path);
+                return e == ENOENT ? 0 : -1;
+        }
+        struct stat st;
+        if (fstat(fd, &st) == 0 && S_ISDIR(st.st_mode)) {
+                close(fd);
+                warnx_("%s: is a directory", path);
+                free(path);
+                return -1;
+        }
+        close(fd);
+        (void)sh_source(sh, path, 0, NULL);
+        free(path);
+        return 1;
+}
+
+static void execute_env_file(shell* nonnull sh, const char* nullable env_file)
+{
+        if (!env_file || !*env_file)
+                return;
+        char* nonnull fn = expand_to_string(sh, env_file);
+        if (*fn)
+                (void)maybe_execute_file(sh, fn);
+        free(fn);
+}
+
+static void execute_profile_file(shell* nonnull sh, int act_like_sh)
+{
+        (void)maybe_execute_file(sh, "/etc/profile");
+        if (act_like_sh) {
+                (void)maybe_execute_file(sh, "~/.profile");
+        } else if (maybe_execute_file(sh, "~/.bash_profile") == 0 &&
+                   maybe_execute_file(sh, "~/.bash_login") == 0) {
+                (void)maybe_execute_file(sh, "~/.profile");
+        }
+}
+
+static void execute_bashrc_file(shell* nonnull sh, const char* nullable rcfile)
+{
+        (void)maybe_execute_file(sh, "/etc/bash.bashrc");
+        if (rcfile) {
+                (void)maybe_execute_file(sh, rcfile);
                 return;
         }
-        const char* nullable be = var_get_str(sh->scope, "BASH_ENV");
-        if (be && *be) {
-                char* nonnull path = expand_to_string(sh, be);
-                if (file_readable(path))
-                        sh_source(sh, path, 0, NULL);
-                free(path);
+        /* evil-specific rc takes precedence over .bashrc */
+        const char* nullable home = var_get_str(sh->scope, "HOME");
+        if (home && *home) {
+                strbuf b;
+                sb_init(&b);
+                sb_printf(&b, "%s/.evilrc", home);
+                char* nonnull ev = sb_finish(&b);
+                int ok = file_readable(ev);
+                if (ok)
+                        (void)maybe_execute_file(sh, ev);
+                free(ev);
+                if (ok)
+                        return;
+        }
+        (void)maybe_execute_file(sh, "~/.bashrc");
+}
+
+static void run_startup_files(shell* nonnull sh, int login, int interactive, int norc, int noprofile,
+                              const char* nullable rcfile, int act_like_sh, int su_shell,
+                              int privileged)
+{
+        int posix = sh->opts.posix;
+        int sourced_env = 0;
+        int sourced_login = 0;
+        if (login && posix == 0) {
+                if (!noprofile)
+                        execute_profile_file(sh, act_like_sh);
+                sourced_login = 1;
+        }
+        if (!interactive) {
+                if (su_shell && login)
+                        return;
+                if (posix == 0 && act_like_sh == 0 && privileged == 0 && sourced_env++ == 0)
+                        execute_env_file(sh, var_get_str(sh->scope, "BASH_ENV"));
+                return;
+        }
+        if (posix == 0) {
+                if (login && sourced_login++ == 0) {
+                        if (!noprofile)
+                                execute_profile_file(sh, act_like_sh);
+                }
+                if (act_like_sh == 0 && !norc && !login)
+                        execute_bashrc_file(sh, rcfile);
+                else if (act_like_sh && privileged == 0 && sourced_env++ == 0)
+                        execute_env_file(sh, var_get_str(sh->scope, "ENV"));
+        } else if (interactive && privileged == 0 && sourced_env++ == 0) {
+                execute_env_file(sh, var_get_str(sh->scope, "ENV"));
         }
 }
 
@@ -200,9 +279,19 @@ int main(int argc, char* nullable* nonnull argv)
         setlocale(LC_ALL, "");
         shell sh;
         shell_init(&sh, environ);
+        if (getenv("POSIXLY_CORRECT"))
+                sh.opts.posix = 1;
 
+        const char* nonnull inv0 = argv[0] ? argv[0] : "evil";
+        const char* nullable slash = strrchr(inv0, '/');
+        const char* nonnull base = slash ? slash + 1 : inv0;
         int cmd_string = 0, force_stdin = 0, interactive = 0;
-        int login = argv[0] && argv[0][0] == '-';
+        int login = inv0[0] == '-';
+        const char* nonnull shell_base = (login && base[0] == '-') ? base + 1 : base;
+        int act_like_sh = !strcmp(shell_base, "sh");
+        int su_shell = !strcmp(shell_base, "su");
+        int rbash = !strcmp(shell_base, "rbash");
+        sh.opts.restricted = sh.opts.restricted || rbash;
         int norc = 0, noprofile = 0;
         const char* nullable rcfile = NULL;
         const char* nullable command = NULL;
@@ -330,7 +419,7 @@ int main(int argc, char* nullable* nonnull argv)
                 bl->attrs |= V_ARRAY;
                 var_array_set(bl, 0, "0");
         } else {
-                sh.cf.argv0 = xstrdup("evil");
+                sh.cf.argv0 = xstrdup(inv0);
                 sh.cf.argv = &argv[i];
                 sh.cf.argc = argc - i;
         }
@@ -349,6 +438,12 @@ int main(int argc, char* nullable* nonnull argv)
                 interactive = 1;
         sh.sess.interactive = interactive;
         sh.sess.login = login;
+        shopt_set_by_name(&sh, "login_shell", login);
+        shopt_set_by_name(&sh, "restricted_shell", sh.opts.restricted);
+        if (cmd_string)
+                sh.ps.mode_c = 1;
+        if (force_stdin)
+                sh.ps.mode_s = 1;
         if (interactive && !shell_option_on(&sh, "emacs") && !shell_option_on(&sh, "vi"))
                 setopt_set_by_name(&sh, "emacs", 1);
         if (interactive) {
@@ -356,25 +451,50 @@ int main(int argc, char* nullable* nonnull argv)
                 setopt_set_by_name(&sh, "histexpand", 1);
                 sh.shopts.expand_aliases = 1;
         }
-        if (interactive && !var_find(sh.globals, "PS1")) {
+        if (!interactive) {
+                var_remove(sh.globals, "PS1");
+                var_remove(sh.globals, "PS2");
+        } else if (!var_find(sh.globals, "PS1")) {
                 /* bash only gives PS1 a default in interactive shells */
                 var* nonnull ps1 = var_create(sh.globals, "PS1");
                 ps1->value = xstrdup("\\s-\\v\\$ ");
         }
-        if (interactive && sh.opts.monitor == 0)
-                sh.opts.monitor = 1; /* bash enables job control interactively */
+        if (sh.opts.posix) {
+                var* nonnull pc = var_set(sh.scope, "POSIXLY_CORRECT");
+                free(pc->value);
+                pc->value = xstrdup("y");
+        }
+        int startup_monitor = interactive && sh.opts.monitor == 0 ? 1 : sh.opts.monitor;
+        int old_errexit = sh.opts.errexit;
+        int old_restricted = sh.opts.restricted;
+        int privileged = shell_option_on(&sh, "privileged");
+        int running_setuid = getuid() != geteuid() || getgid() != getegid();
+        if (!sh.opts.noexec && !running_setuid) {
+                sh.opts.errexit = 0;
+                sh.opts.monitor = 0;
+                sh.opts.restricted = 0;
+                if (interactive)
+                        evil_history_preinit(&sh);
+                run_startup_files(&sh, login, interactive, norc, noprofile, rcfile,
+                                  act_like_sh, su_shell, privileged);
+                sh.opts.monitor = startup_monitor;
+                sh.opts.errexit = (sh.opts.errexit != 0) + old_errexit;
+                sh.opts.restricted = old_restricted;
+        } else {
+                sh.opts.monitor = startup_monitor;
+        }
         sh_job_init_control(&sh);
-
-        if (!sh.opts.noexec)
-                run_startup_files(&sh, login, interactive, norc, noprofile, rcfile);
+        if (act_like_sh) {
+                sh.opts.posix = 1;
+                var* nonnull pc = var_set(sh.scope, "POSIXLY_CORRECT");
+                free(pc->value);
+                pc->value = xstrdup("y");
+        }
         if (interactive)
                 evil_history_init(&sh);
 
-        if (force_stdin)
-                sh.ps.mode_s = 1;
         int status = 0;
         if (cmd_string) {
-                sh.ps.mode_c = 1;
                 if (sh.opts.verbose) {
                         fflush(stdout);
                         fputs(command, stderr);
