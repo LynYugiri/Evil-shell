@@ -117,7 +117,8 @@ static int put_escape(const char* nonnull* nonnull pp, strbuf* nonnull out, int 
                         /* single-byte locale: keep the escape literally */
                         sb_putc(out, '\\');
                         sb_putc(out, c);
-                        char hb[16];
+                        /* wide enough for any unsigned long */
+                        char hb[2 * sizeof(unsigned long) + 1];
                         snprintf(hb, sizeof(hb), "%0*lX", max, v);
                         sb_puts(out, hb);
                 } else {
