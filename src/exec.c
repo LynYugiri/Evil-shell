@@ -2211,6 +2211,8 @@ static void func_body_unref(func_body* nonnull fb)
 }
 
 
+static unsigned next_func_id = 1;
+
 static int define_function(shell* nonnull sh, const char* nonnull name, command* nonnull body, redirect* nullable redirs,
                            const char* nullable src_text, const char* nullable body_text, int line)
 {
@@ -2222,6 +2224,7 @@ static int define_function(shell* nonnull sh, const char* nonnull name, command*
         func_body* nonnull nb = func_body_new(body, redirs);
         if (!f) {
                 f = xcalloc(1, sizeof(*f));
+                f->id = next_func_id++;
                 f->name = xstrdup(name);
                 f->next = sh->cmds.functions;
                 sh->cmds.functions = f;
@@ -2756,14 +2759,7 @@ static int run_debug_trap(shell* nonnull sh, int line)
         const char* nullable action = sh_get_trap(sh, TRAP_DEBUG);
         if (!action || !*action || action[0] == '-' || sh->ts.in_trap)
                 return 0;
-        /* like ERR: visible at the depth where it was set, or deeper
-         * with functrace (set -T) */
-        int dbg_depth = 0;
-        for (int i = 0; i < sh->ts.ntrap_entries; i++)
-                if (sh->ts.traps[i].sig == TRAP_DEBUG)
-                        dbg_depth = sh->ts.traps[i].set_depth;
-        if (sh->cf.func_depth != dbg_depth && !sh->opts.functrace &&
-            !sh->shopts.extdebug)
+        if (!sh_debug_trap_active(sh))
                 return 0;
         char* nullable* nullable save_argv = sh->cf.argv;
         int save_argc = sh->cf.argc;
@@ -6043,6 +6039,9 @@ void sh_set_trap(shell* nonnull sh, int sig, const char* nullable action)
                 sh->ts.ntrap_entries++;
         }
         sh->ts.traps[i].set_depth = sh->cf.func_depth;
+        func_entry* nullable cf =
+            sh->cf.funcname ? sh_find_function(sh, sh->cf.funcname) : NULL;
+        sh->ts.traps[i].set_func_id = cf ? cf->id : 0;
         sh->ts.traps[i].reset = 0;
         free(sh->ts.traps[i].action);
         sh->ts.traps[i].action = action ? xstrdup(action) : NULL;
@@ -6060,6 +6059,27 @@ void sh_set_trap(shell* nonnull sh, int sig, const char* nullable action)
                 install_signal_trap(sh, sig, action);
         if (sig == TRAP_EXIT)
                 arm_exit_trap_signals(sh, action && *action && action[0] != '-');
+}
+
+
+/* whether DEBUG trap executes in the current frame (bash semantics) */
+int sh_debug_trap_active(const shell* nonnull sh)
+{
+        if (sh->cf.func_depth == 0)
+                return 1;
+        if (sh->opts.functrace || sh->shopts.extdebug)
+                return 1;
+        func_entry* nullable fn =
+            sh->cf.funcname ? sh_find_function(sh, sh->cf.funcname) : NULL;
+        if (!fn)
+                return 0;
+        if (fn->attrs & V_TRACE)
+                return 1;
+        for (int i = 0; i < sh->ts.ntrap_entries; i++)
+                if (sh->ts.traps[i].sig == TRAP_DEBUG &&
+                    sh->ts.traps[i].set_func_id == fn->id)
+                        return 1;
+        return 0;
 }
 
 

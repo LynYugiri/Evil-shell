@@ -610,7 +610,12 @@ static int decl_functions(shell* nonnull sh, int argc, char* nullable* nonnull a
                         f->attrs |= V_EXPORT;
                 if (o->clear_mask & V_EXPORT)
                         f->attrs &= ~V_EXPORT;
-                if (readonly_mode || export_mode)
+                if (o->set_mask & V_TRACE)
+                        f->attrs |= V_TRACE;
+                if (o->clear_mask & V_TRACE)
+                        f->attrs &= ~V_TRACE;
+                if (readonly_mode || export_mode ||
+                    ((o->set_mask | o->clear_mask) & V_TRACE))
                         continue; /* setting does not print */
                 if (o->func_name_only) {
                         if (o->print_mode)

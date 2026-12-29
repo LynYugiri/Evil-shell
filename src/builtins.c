@@ -944,6 +944,8 @@ static void trap_list_one(shell* nonnull sh, int sig, int raw)
         const char* nullable act = trap_lookup_any(sh, sig);
         if (!act || act[0] == '-')
                 return;
+        if (sig == TRAP_DEBUG && !sh_debug_trap_active(sh))
+                return;
         if (raw)
                 puts(act);
         else

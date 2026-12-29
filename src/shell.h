@@ -42,6 +42,7 @@ typedef struct func_entry {
         char* nullable body_text;   /* original body text (for environment export) */
         func_body* nonnull body;
         int line;  /* definition line */
+        unsigned id;
         int attrs; /* V_READONLY, ... */
         struct func_entry* nullable next;
         struct func_entry* nullable hnext; /* function hash chain */
@@ -130,6 +131,7 @@ enum {
 typedef struct trap_entry {
         int sig;
         int set_depth; /* function depth when the trap was set */
+        unsigned set_func_id; /* function where the trap was set (0 = none) */
         int reset;     /* inherited into a subshell but reset there */
         char* nullable action;
 } trap_entry;

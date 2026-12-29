@@ -45,6 +45,7 @@ void sh_run_pending_traps(shell* nonnull sh);
 void sh_set_trap(shell* nonnull sh, int sig, const char* nullable action);
 const char* nullable sh_get_trap(const shell* nonnull sh, int sig);
 int sh_trap_set_depth(const shell* nonnull sh, int sig);
+int sh_debug_trap_active(const shell* nonnull sh);
 /* names a restricted shell refuses to assign or unset (bash) */
 int sh_restricted_name(const shell* nonnull sh, const char* nonnull name);
 /* dynamic bash arrays whose values may not be assigned (noassign) */
