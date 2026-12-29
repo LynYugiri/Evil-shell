@@ -59,6 +59,11 @@ else()
   target_compile_definitions(evil PRIVATE EVIL_ENABLE_HELP=0)
 endif()
 
+set(EVIL_SYSTEM_RCFILE "/etc/bash.bashrc" CACHE STRING
+  "System-wide bashrc sourced for interactive non-login shells (empty disables)")
+target_compile_definitions(evil PRIVATE
+  EVIL_SYSTEM_RCFILE=\"${EVIL_SYSTEM_RCFILE}\")
+
 option(EVIL_STATIC "Link the shell statically (disables readline)" OFF)
 if(EVIL_STATIC)
   target_link_options(evil PRIVATE -static)

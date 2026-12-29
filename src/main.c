@@ -10,6 +10,10 @@
 #include <pwd.h>
 #include <sys/stat.h>
 
+#ifndef EVIL_SYSTEM_RCFILE
+#define EVIL_SYSTEM_RCFILE "/etc/bash.bashrc"
+#endif
+
 static int repl(shell* nonnull sh)
 {
         strbuf pending;
@@ -219,7 +223,8 @@ static void execute_profile_file(shell* nonnull sh, int act_like_sh)
 
 static void execute_bashrc_file(shell* nonnull sh, const char* nullable rcfile)
 {
-        (void)maybe_execute_file(sh, "/etc/bash.bashrc");
+        if (*EVIL_SYSTEM_RCFILE)
+                (void)maybe_execute_file(sh, EVIL_SYSTEM_RCFILE);
         if (rcfile) {
                 (void)maybe_execute_file(sh, rcfile);
                 return;
