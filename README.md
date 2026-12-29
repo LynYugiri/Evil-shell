@@ -7,6 +7,9 @@
 These projects/programs run directly and correctly under `evil` (with more to be explored):
 
 ```text
+ble.sh
+oh-my-bash
+bash-completion
 portage (All components but ebuilds still lack testing)
 bashtop
 neofetch

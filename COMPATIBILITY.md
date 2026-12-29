@@ -1739,3 +1739,8 @@ gentoo ebuild:x11-themes/sound-theme-freedesktop
 gentoo ebuild:net-p2p/qbittorrent-enhanced
 gentoo ebuild:net-libs/libtorrent-rasterbar
 gentoo ebuild:dev-libs/geoip
+
+## Commit 7024b0b 2026-12-29
+ble.sh
+ohmybash
+bash-completion
