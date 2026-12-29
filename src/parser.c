@@ -1806,9 +1806,12 @@ static size_t dparen_end(parser* nonnull p, size_t i)
 {
         for (;;) {
                 const char* nonnull in = p_text(p);
-                const char* nullable r = scan_dparen_end(in + i, in + p->lx.len);
+                int incomplete = 0;
+                const char* nullable r = scan_dparen_end(in + i, in + p->lx.len, &incomplete);
                 if (r)
                         return (size_t)(r - in);
+                if (!incomplete)
+                        return SIZE_MAX;
                 if (!lexer_fetch(&p->lx))
                         return SIZE_MAX;
         }
@@ -3502,7 +3505,7 @@ static const char* nonnull compile_dollar(cwctx* nonnull c, const char* nonnull 
         }
         if (n == '(') {
                 if (s + 2 < end && s[2] == '(') {
-                        const char* nullable close = scan_dparen_end(s + 3, end);
+                        const char* nullable close = scan_dparen_end(s + 3, end, NULL);
                         if (!close) {
                                 cw_lit(c, "$", 1, c->in_dq);
                                 return s + 1;

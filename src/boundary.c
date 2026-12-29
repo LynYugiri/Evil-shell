@@ -280,8 +280,11 @@ const char* nonnull scan_skip_dq_ex(const char* nonnull p, const char* nullable 
 }
 
 
-const char* nullable scan_dparen_end(const char* nonnull p, const char* nonnull end)
+const char* nullable scan_dparen_end(const char* nonnull p, const char* nonnull end,
+                                     int* nullable incomplete)
 {
+        if (incomplete)
+                *incomplete = 0;
         int depth = 0;
         while (p < end) {
                 char c = *p;
@@ -329,8 +332,14 @@ const char* nullable scan_dparen_end(const char* nonnull p, const char* nonnull 
                         if (depth == 0) {
                                 if (p + 1 < end && p[1] == ')')
                                         return p;
-                                p++;
-                                continue;
+                                if (p + 1 >= end) {
+                                        /* could be the first half of `))` */
+                                        if (incomplete)
+                                                *incomplete = 1;
+                                        return NULL;
+                                }
+                                /* unmatched ')' at depth 0: not arithmetic */
+                                return NULL;
                         }
                         depth--;
                         p++;
@@ -338,6 +347,8 @@ const char* nullable scan_dparen_end(const char* nonnull p, const char* nonnull 
                 }
                 p++;
         }
+        if (incomplete)
+                *incomplete = 1;
         return NULL;
 }
 
