@@ -276,7 +276,7 @@ static job* nonnull job_add(shell* nonnull sh, const pid_t* nonnull pids, int n,
         j->pid = pids[0];
         j->pgid = pgid > 0 ? pgid : j->pid;
         j->cmd = xstrdup(cmd ? cmd : "");
-        j->job_control = sh->opts.monitor;
+        j->job_control = sh->sess.job_control;
         j->foreground = foreground;
         j->changed = 1;
         j->next = sh->js.jobs;
@@ -386,7 +386,7 @@ static int wait_next_child(shell* nonnull sh, int wait_builtin, pid_t* nonnull o
                 sigemptyset(&set);
                 sigaddset(&set, SIGCHLD);
                 sigprocmask(SIG_BLOCK, &set, &old);
-                int wopts = sh->opts.monitor ? WUNTRACED : 0;
+                int wopts = sh->sess.job_control ? WUNTRACED : 0;
                 int st = 0;
                 pid_t pid;
                 reap_event* nullable q = sh->js.q;
@@ -778,6 +778,7 @@ static void reset_subshell(shell* nonnull sh, int keep_jobs)
                 sh->js.nreaped = 0; /* inherited statuses are not ours either */
         }
         sh->nest.loop = 0;
+        sh->sess.job_control = 0; /* bash without_job_control in subshells */
         /* a forked child starts a fresh scratch-arena region: the parent's
          * checkpoint is meaningless here (never restore below it) */
         sh->ec.scratch_depth = 0;
@@ -1058,7 +1059,7 @@ static void exec_command_vector(shell* nonnull sh, char* nullable* nonnull argv,
 
 static void job_pgid_set(shell* nonnull sh, pid_t pid, pid_t pgid, int is_child)
 {
-        if (!sh->opts.monitor)
+        if (!sh->sess.job_control)
                 return;
         if (is_child) {
                 sigset_t set, old;
@@ -1075,7 +1076,7 @@ static void job_pgid_set(shell* nonnull sh, pid_t pid, pid_t pgid, int is_child)
 
 static void terminal_give(shell* nonnull sh, pid_t pgid)
 {
-        if (!sh->opts.monitor || !sh->sess.interactive)
+        if (!sh->sess.job_control || !sh->sess.interactive)
                 return;
         signal(SIGTTOU, SIG_IGN);
         sig_dirty_set(&sh->ts, SIGTTOU, 1);
@@ -1085,7 +1086,7 @@ static void terminal_give(shell* nonnull sh, pid_t pgid)
 
 static void terminal_take(shell* nonnull sh)
 {
-        if (!sh->opts.monitor || !sh->sess.interactive)
+        if (!sh->sess.job_control || !sh->sess.interactive)
                 return;
         signal(SIGTTOU, SIG_IGN);
         sig_dirty_set(&sh->ts, SIGTTOU, 1);
@@ -2573,7 +2574,7 @@ static void trap_handler(int sig)
                         if (!q)
                                 return;
                         int save_errno = errno;
-                        int wopts = WNOHANG | (sh->opts.monitor ? WUNTRACED | WCONTINUED : 0);
+                        int wopts = WNOHANG | (sh->sess.job_control ? WUNTRACED | WCONTINUED : 0);
                         for (;;) {
                                 int tail = sh->js.qtail;
                                 int next = (tail + 1) % SH_REAPQ_CAP;
@@ -2773,7 +2774,7 @@ static int exec_async(shell* nonnull sh, command* nonnull c)
                         if (pid == 0) {
                                 job_pgid_set(sh, 0, pgid < 0 ? 0 : pgid, 1);
                                 sh->sess.async_child = 1;
-                                if (sh->opts.monitor)
+                                if (sh->sess.job_control)
                                         sh->sess.job_pgid = getpgrp();
                                 if (prev_read >= 0 && prev_read != 0) {
                                         dup2(prev_read, 0);
@@ -2807,7 +2808,7 @@ static int exec_async(shell* nonnull sh, command* nonnull c)
                 if (prev_read >= 0)
                         close(prev_read);
                 if (made != n) {
-                        if (pgid > 0 && sh->opts.monitor)
+                        if (pgid > 0 && sh->sess.job_control)
                                 kill(-pgid, SIGTERM);
                         for (int i = 0; i < made; i++) {
                                 wait_for_pid(sh, pids[i]);
@@ -2837,7 +2838,7 @@ static int exec_async(shell* nonnull sh, command* nonnull c)
         if (pid == 0) {
                 job_pgid_set(sh, 0, 0, 1);
                 sh->sess.async_child = 1;
-                if (sh->opts.monitor)
+                if (sh->sess.job_control)
                         sh->sess.job_pgid = getpgrp();
                 child_run(sh, c, -1, -1, 0);
         }
@@ -2926,7 +2927,7 @@ static int exec_pipeline(shell* nonnull sh, command* nonnull c)
         pid_t* nonnull pids = xmalloc((size_t)n * sizeof(pid_t));
         int prev_read = -1;
         int last_here = 0;
-        pid_t pgid = sh->sess.async_child && sh->opts.monitor && sh->sess.job_pgid > 0
+        pid_t pgid = sh->sess.async_child && sh->sess.job_control && sh->sess.job_pgid > 0
                          ? sh->sess.job_pgid
                          : -1;
         for (int i = 0; i < n; i++) {
@@ -2941,7 +2942,7 @@ static int exec_pipeline(shell* nonnull sh, command* nonnull c)
                         free(pids);
                         return 1;
                 }
-                if (sh->shopts.lastpipe && !sh->opts.monitor && i == n - 1) {
+                if (sh->shopts.lastpipe && !sh->sess.job_control && i == n - 1) {
                         /* lastpipe: run the last element in the current shell */
                         redir_save sv = {0};
                         int saved = 0;
@@ -3011,7 +3012,7 @@ static int exec_pipeline(shell* nonnull sh, command* nonnull c)
         int* nonnull sts = xmalloc((size_t)n * sizeof(int));
         if (pgid > 0)
                 terminal_give(sh, pgid);
-        if (sh->opts.monitor) {
+        if (sh->sess.job_control) {
                 char* nullable* nonnull cmds = xcalloc((size_t)n, sizeof(*cmds));
                 for (int i = 0; i < n; i++)
                         cmds[i] = command_to_text(c->u.pipeline.cmds[i]);
@@ -3627,7 +3628,7 @@ static int exec_coproc(shell* nonnull sh, command* nonnull c)
                 close(to_child[0]);
                 close(from_child[1]);
                 sh->sess.async_child = 1;
-                if (sh->opts.monitor)
+                if (sh->sess.job_control)
                         sh->sess.job_pgid = getpgrp();
                 child_run(sh, c->u.coproc.body, -1, -1, 0);
         }
@@ -5304,7 +5305,7 @@ void sh_reap_pending(shell* nonnull sh)
                 sh->js.qhead = (h + 1) % SH_REAPQ_CAP;
                 record_child_status(sh, ev.pid, ev.status);
         }
-        int wopts = WNOHANG | (sh->opts.monitor ? WUNTRACED | WCONTINUED : 0);
+        int wopts = WNOHANG | (sh->sess.job_control ? WUNTRACED | WCONTINUED : 0);
         int st = 0;
         pid_t pid;
         for (;;) {
@@ -5634,8 +5635,11 @@ void sh_job_hangup_all(shell* nonnull sh)
 
 void sh_job_init_control(shell* nonnull sh)
 {
-        if (!sh->sess.interactive || !sh->opts.monitor)
+        if (!sh->sess.interactive || !sh->opts.monitor) {
+                sh->sess.job_control = 0;
                 return;
+        }
+        sh->sess.job_control = 1;
         int tty = isatty(STDIN_FILENO)    ? STDIN_FILENO
                   : isatty(STDERR_FILENO) ? STDERR_FILENO
                                           : -1;

@@ -472,16 +472,19 @@ int main(int argc, char* nullable* nonnull argv)
         if (!sh.opts.noexec && !running_setuid) {
                 sh.opts.errexit = 0;
                 sh.opts.monitor = 0;
+                sh.sess.job_control = 0;
                 sh.opts.restricted = 0;
                 if (interactive)
                         evil_history_preinit(&sh);
                 run_startup_files(&sh, login, interactive, norc, noprofile, rcfile,
                                   act_like_sh, su_shell, privileged);
                 sh.opts.monitor = startup_monitor;
+                sh.sess.job_control = startup_monitor;
                 sh.opts.errexit = (sh.opts.errexit != 0) + old_errexit;
                 sh.opts.restricted = old_restricted;
         } else {
                 sh.opts.monitor = startup_monitor;
+                sh.sess.job_control = startup_monitor;
         }
         sh_job_init_control(&sh);
         if (act_like_sh) {

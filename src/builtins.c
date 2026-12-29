@@ -711,6 +711,8 @@ static int set_named_option(shell* nonnull sh, const char* nonnull name, int on)
                 return 0;
         }
         *p = on;
+        if (!strcmp(name, "monitor"))
+                sh->sess.job_control = on;
         return 1;
 }
 
@@ -2296,6 +2298,7 @@ int bi_set(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                                 break;
                         case 'm':
                                 sh->opts.monitor = sign;
+                                sh->sess.job_control = sign;
                                 break;
                         case 'b':
                                 sh->opts.notify = sign;
@@ -4575,7 +4578,7 @@ int bi_disown(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 
 int bi_bg(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
-        if (!sh->opts.monitor) {
+        if (!sh->sess.job_control) {
                 warnx_("bg: no job control");
                 return 1;
         }
@@ -4627,7 +4630,7 @@ int bi_bg(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 
 int bi_fg(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
-        if (!sh->opts.monitor) {
+        if (!sh->sess.job_control) {
                 warnx_("fg: no job control");
                 return 1;
         }
@@ -4681,7 +4684,7 @@ int bi_suspend(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                         }
                 }
         }
-        if (!force && !sh->opts.monitor) {
+        if (!force && !sh->sess.job_control) {
                 warnx_("suspend: cannot suspend: no job control");
                 return 1;
         }
@@ -5317,6 +5320,8 @@ void setopt_set_by_name(shell* nonnull sh, const char* nonnull name, int on)
                 p = set_extra_opt_ptr(sh, name, 1);
         if (p)
                 *p = on;
+        if (!strcmp(name, "monitor"))
+                sh->sess.job_control = on;
 }
 
 

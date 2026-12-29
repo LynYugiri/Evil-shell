@@ -301,6 +301,7 @@ typedef struct session_state {
         int subshell;
         int login;
         int async_child;
+        int job_control; /* effective job control (off in inherited subshells) */
         pid_t job_pgid;
         int cmd_number; /* interactive command number (\#) */
         int xtrace_level; /* parse/eval/substitution indirection for PS4 */
