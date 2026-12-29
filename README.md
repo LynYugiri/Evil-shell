@@ -7,16 +7,16 @@ Evil Shell (`evil`) aims to run real-world Bash scripts and interactive setups w
 ## Highlights
 
 - **Bash compatibility** — runs everyday scripts, interactive prompts, completion, and shell frameworks.
-- **Interactive shell ready** — supports line editing, history, programmable completion, prompts, job control, and `ble.sh`.
-- **Small & fast** — pure C23 implementation, no runtime dependencies beyond libc.
+- **Interactive shell IS READY** — supports line editing, history, programmable completion, prompts, job control, and `ble.sh`.
+- **Small & fast** — pure C23 implementation, no runtime dependencies beyond libc (readline is optional).
 - **Drop-in workflow** — invoke it as `evil` or use it as your interactive/login shell.
 
 ### Works with
 
 | Project / Tool | Status |
 | --- | --- |
-| `ble.sh` | Works |
-| `oh-my-bash` | Works |
+| `ble.sh` | Works (We need your test!) |
+| `oh-my-bash` | Works (We need your test!) |
 | `bash-completion` | Works |
 | Portage | Works (most components; `ebuild` still needs testing) |
 | `bashtop` / `neofetch` | Works |
