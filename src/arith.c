@@ -565,13 +565,15 @@ static aval a_primary(ap* nonnull a)
                         return r;
                 }
                 var* nullable v = var_find(a->sh->scope, name);
+                /* `name = expr' does not read the old value (bash) */
+                int skip_old = a->t.type == AT_OP && a->t.op[0] == '=' && a->t.op[1] == '\0';
                 if (has_sub) {
                         if (v && (v->attrs & V_ASSOC)) {
                                 r.lval = 1;
                                 r.v = v;
                                 r.is_assoc = 1;
                                 r.key = xstrdup(sub);
-                                r.val = elem_value(a, v, 0, 0, 1, sub, a->depth);
+                                r.val = skip_old ? 0 : elem_value(a, v, 0, 0, 1, sub, a->depth);
                                 return r;
                         }
                         intmax_t idx = 0;
@@ -596,7 +598,7 @@ static aval a_primary(ap* nonnull a)
                         }
                         r.lval = 1;
                         r.v = v;
-                        r.val = elem_value(a, v, 1, idx, 0, NULL, a->depth);
+                        r.val = skip_old ? 0 : elem_value(a, v, 1, idx, 0, NULL, a->depth);
                         return r;
                 }
                 if (!v) {
@@ -648,7 +650,7 @@ static aval a_primary(ap* nonnull a)
                 }
                 r.lval = 1;
                 r.v = v;
-                r.val = elem_value(a, v, 0, 0, 0, NULL, a->depth);
+                r.val = skip_old ? 0 : elem_value(a, v, 0, 0, 0, NULL, a->depth);
                 return r;
         }
         if (a_is_op(a, "(")) {
