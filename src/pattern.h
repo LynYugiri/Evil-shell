@@ -29,7 +29,10 @@ void sh_match_longest_all(const char* nonnull pat, const unsigned char* nonnull 
                           size_t nb, int extglob, size_t* nonnull ends);
 
 /* type definitions */
-enum unit_kind { U_LIT, U_ANY, U_STAR, U_BRACKET };
+enum unit_kind { U_LIT,
+                 U_ANY,
+                 U_STAR,
+                 U_BRACKET };
 
 #define FPAT_INLINE 64
 

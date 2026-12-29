@@ -5,12 +5,9 @@
 
 /* ---- quote-aware scanning ---- */
 
-
 const char* nonnull scan_skip_group(const char* nonnull p, const char* nullable end, int open, int close);
 
-
 const char* nonnull scan_skip_dq_ex(const char* nonnull p, const char* nullable end, int* nullable err);
-
 
 /* DOLBRACE states, shared with the quote-removal logic in parser.c
  * (bash parser.h): single quotes are only special in the pattern states. */
@@ -29,7 +26,6 @@ static const char* nonnull to_end(const char* nonnull p, const char* nullable en
         return end ? end : p + strlen(p);
 }
 
-
 static const char* nonnull ansi_c_end(const char* nonnull p, const char* nonnull end)
 {
         p++;
@@ -45,12 +41,10 @@ static const char* nonnull ansi_c_end(const char* nonnull p, const char* nonnull
         return end;
 }
 
-
 static int db_is_op(char c)
 {
         return strchr("#%^,~:-=?+/", c) != NULL;
 }
-
 
 const char* nonnull scan_skip_sq(const char* nonnull p, const char* nullable end)
 {
@@ -60,7 +54,6 @@ const char* nonnull scan_skip_sq(const char* nonnull p, const char* nullable end
                 p++;
         return p < end ? p + 1 : end;
 }
-
 
 const char* nonnull scan_skip_bt(const char* nonnull p, const char* nullable end)
 {
@@ -77,12 +70,10 @@ const char* nonnull scan_skip_bt(const char* nonnull p, const char* nullable end
         return end;
 }
 
-
 const char* nonnull scan_skip_dq(const char* nonnull p, const char* nullable end)
 {
         return scan_skip_dq_ex(p, end, NULL);
 }
-
 
 const char* nonnull scan_skip_dollar(const char* nonnull p, const char* nullable end)
 {
@@ -102,12 +93,10 @@ const char* nonnull scan_skip_dollar(const char* nonnull p, const char* nullable
         return p + 1;
 }
 
-
 const char* nonnull scan_skip_group(const char* nonnull p, const char* nullable end, int open, int close)
 {
         return scan_skip_group_ex(p, end, open, close, open == '(');
 }
-
 
 const char* nonnull scan_skip_group_ex(const char* nonnull p, const char* nullable end, int open, int close,
                                        int comments)
@@ -155,7 +144,6 @@ const char* nonnull scan_skip_group_ex(const char* nonnull p, const char* nullab
         }
         return end;
 }
-
 
 const char* nonnull scan_dolbrace(const char* nonnull p, const char* nullable end, int* nullable err)
 {
@@ -242,7 +230,6 @@ bad:
         return end;
 }
 
-
 const char* nonnull scan_skip_dq_ex(const char* nonnull p, const char* nullable end, int* nullable err)
 {
         end = to_end(p, end);
@@ -278,7 +265,6 @@ const char* nonnull scan_skip_dq_ex(const char* nonnull p, const char* nullable 
                 *err = 1;
         return end;
 }
-
 
 const char* nullable scan_dparen_end(const char* nonnull p, const char* nonnull end,
                                      int* nullable incomplete)
@@ -351,4 +337,3 @@ const char* nullable scan_dparen_end(const char* nonnull p, const char* nonnull 
                 *incomplete = 1;
         return NULL;
 }
-

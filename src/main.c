@@ -298,7 +298,6 @@ static char* nonnull login_argv0(const char* nonnull name, int login)
         return s;
 }
 
-
 int main(int argc, char* nullable* nonnull argv)
 {
         setlocale(LC_ALL, "");

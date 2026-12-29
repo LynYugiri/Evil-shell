@@ -6,14 +6,12 @@
 #define SCOPE_BUCKETS 64
 #define VC_N 64
 
-
 /* ---- generation cache for raw lookups ----
  * Entries are valid only while their generation matches.  Every operation
  * that can change which var* a name resolves to (creation, removal, scope
  * free) bumps the generation, lazily invalidating the whole table. */
 
 static vcache_ent vcache[VC_N];
-
 
 static unsigned long var_id_counter;
 
@@ -34,7 +32,6 @@ static void locale_var_touched(const char* nonnull name)
                 sh_locale_var_changed(sh, name);
 }
 
-
 /* ---- sparse tail of indexed arrays (indices >= V_DENSE_MAX) ---- */
 
 #define SP_TOMB ((sparse_node*)(uintptr_t)1)
@@ -47,12 +44,10 @@ static unsigned long hash_str(const char* nonnull s)
         return h;
 }
 
-
 static inline unsigned vcache_slot(unsigned long hh)
 {
         return (unsigned)((hh ^ (hh >> 7)) & (VC_N - 1));
 }
-
 
 /* invalidate only cached lookups for one binding name */
 static void vcache_drop_name(unsigned long hh, const char* nonnull name)
@@ -63,14 +58,12 @@ static void vcache_drop_name(unsigned long hh, const char* nonnull name)
                 e->gen = 0;
 }
 
-
 static var_sparse* nullable sparse_get(var* nonnull v, int create)
 {
         if (!v->sparse && create)
                 v->sparse = xcalloc(1, sizeof(*v->sparse));
         return v->sparse;
 }
-
 
 static size_t sparse_slot(sparse_node * nullable * nonnull tab, size_t cap, intmax_t idx)
 {
@@ -82,7 +75,6 @@ static size_t sparse_slot(sparse_node * nullable * nonnull tab, size_t cap, intm
         }
         return i;
 }
-
 
 static void sparse_rehash(var_sparse* nonnull sp, size_t ncap)
 {
@@ -100,7 +92,6 @@ static void sparse_rehash(var_sparse* nonnull sp, size_t ncap)
         sp->used = sp->count;
 }
 
-
 static sparse_node* nullable sparse_find(const var* nonnull v, intmax_t idx)
 {
         var_sparse* nullable sp = v->sparse;
@@ -109,7 +100,6 @@ static sparse_node* nullable sparse_find(const var* nonnull v, intmax_t idx)
         sparse_node* nullable nd = sp->hash[sparse_slot(sp->hash, sp->cap, idx)];
         return (nd && nd != SP_TOMB) ? nd : NULL;
 }
-
 
 static void sparse_free(var_sparse* nullable sp)
 {
@@ -126,7 +116,6 @@ static void sparse_free(var_sparse* nullable sp)
         free(sp);
 }
 
-
 static void sparse_recompute_max(var* nonnull v)
 {
         var_sparse* nullable sp = v->sparse;
@@ -138,7 +127,6 @@ static void sparse_recompute_max(var* nonnull v)
                 m = sp->main_tail->idx;
         sp->max_idx = m;
 }
-
 
 static void sparse_insert(var* nonnull v, intmax_t idx, const char* nonnull val)
 {
@@ -172,7 +160,6 @@ static void sparse_insert(var* nonnull v, intmax_t idx, const char* nonnull val)
         if (idx > sp->max_idx)
                 sp->max_idx = idx;
 }
-
 
 static void sparse_delete(var* nonnull v, intmax_t idx)
 {
@@ -212,7 +199,6 @@ static void sparse_delete(var* nonnull v, intmax_t idx)
         free(nd);
 }
 
-
 /* merge sort a singly linked pending list */
 static sparse_node* nullable merge_sort_nodes(sparse_node* nullable head)
 {
@@ -242,7 +228,6 @@ static sparse_node* nullable merge_sort_nodes(sparse_node* nullable head)
         t->next = a ? a : b;
         return dummy.next;
 }
-
 
 /* merge pending into the sorted main list (doubly linked) */
 static void sparse_flush(var* nonnull v)
@@ -276,7 +261,6 @@ static void sparse_flush(var* nonnull v)
         sp->dirty = 0;
 }
 
-
 static void var_free(var* nonnull v)
 {
         free(v->name);
@@ -293,7 +277,6 @@ static void var_free(var* nonnull v)
         free(v->assoc_hash);
         free(v);
 }
-
 
 /* find NAME in one scope; HH is hash_str(NAME), computed once by the caller
  * so a scope-chain walk does not re-hash at every level */
@@ -313,7 +296,6 @@ static var* nullable var_find_local_hashed(var_scope* nullable s, const char* no
                 }
         return NULL;
 }
-
 
 /* Follow a nameref chain starting at NAME. SUB is the caller's subscript.
  * Returns the final variable (NULL when the chain ends at a missing name)
@@ -408,7 +390,6 @@ static var* nullable nameref_walk(var_scope* nullable s, const char* nonnull nam
         }
 }
 
-
 /* follow nameref chains, starting from v */
 static var* nullable var_deref(var_scope* nullable s, var* nullable v)
 {
@@ -418,14 +399,12 @@ static var* nullable var_deref(var_scope* nullable s, var* nullable v)
         return nameref_walk(s, v->name, NULL, NULL, NULL, NULL, &circular);
 }
 
-
 static var_scope* nonnull scope_root(var_scope* nonnull s)
 {
         while (s->parent)
                 s = s->parent;
         return s;
 }
-
 
 /* ---- associative array hash index (the array order is canonical) ---- */
 
@@ -442,7 +421,6 @@ static size_t assoc_hash_slot(const var* nonnull v, const char* nonnull key)
         return i;
 }
 
-
 static void assoc_hash_rebuild(var* nonnull v)
 {
         size_t ncap = 16;
@@ -455,12 +433,10 @@ static void assoc_hash_rebuild(var* nonnull v)
                 v->assoc_hash[assoc_hash_slot(v, v->assoc[i].key)] = i + 1;
 }
 
-
 unsigned long var_generation(void)
 {
         return var_gen;
 }
-
 
 char* nullable var_array_get(const var* nonnull v, intmax_t idx)
 {
@@ -473,7 +449,6 @@ char* nullable var_array_get(const var* nonnull v, intmax_t idx)
         sparse_node* nullable nd = sparse_find(v, idx);
         return nd ? nd->val : NULL;
 }
-
 
 void var_array_unset(var* nonnull v, intmax_t idx)
 {
@@ -493,7 +468,6 @@ void var_array_unset(var* nonnull v, intmax_t idx)
         sparse_delete(v, idx);
 }
 
-
 void var_array_clear(var* nonnull v)
 {
         for (size_t i = 0; i < v->array_len; i++)
@@ -505,7 +479,6 @@ void var_array_clear(var* nonnull v)
         v->sparse = NULL;
 }
 
-
 intmax_t var_array_max(const var* nonnull v)
 {
         intmax_t m = v->array_len ? (intmax_t)v->array_len - 1 : -1;
@@ -513,7 +486,6 @@ intmax_t var_array_max(const var* nonnull v)
                 m = v->sparse->max_idx;
         return m;
 }
-
 
 size_t var_array_count(const var* nonnull v)
 {
@@ -524,7 +496,6 @@ size_t var_array_count(const var* nonnull v)
         return n + (v->sparse ? v->sparse->count : 0);
 }
 
-
 void var_array_iter_init(var_array_iter* nonnull it, var* nonnull v)
 {
         it->v = v;
@@ -532,7 +503,6 @@ void var_array_iter_init(var_array_iter* nonnull it, var* nonnull v)
         sparse_flush(v);
         it->node = v->sparse ? v->sparse->main_head : NULL;
 }
-
 
 int var_array_iter_next(var_array_iter* nonnull it, intmax_t* nonnull idx, char* nonnull* nonnull val)
 {
@@ -555,7 +525,6 @@ int var_array_iter_next(var_array_iter* nonnull it, intmax_t* nonnull idx, char*
         return 0;
 }
 
-
 var_scope* nonnull scope_new(var_scope* nullable parent)
 {
         var_scope* nonnull s = xcalloc(1, sizeof(*s));
@@ -564,7 +533,6 @@ var_scope* nonnull scope_new(var_scope* nullable parent)
         s->parent = parent;
         return s;
 }
-
 
 void scope_free(var_scope* nullable s)
 {
@@ -589,14 +557,12 @@ void scope_free(var_scope* nullable s)
                 locale_var_touched("LANG");
 }
 
-
 var* nullable var_find_local_raw(var_scope* nullable s, const char* nonnull name)
 {
         if (!s)
                 return NULL;
         return var_find_local_hashed(s, name, hash_str(name));
 }
-
 
 var* nullable var_find_raw(var_scope* nullable s, const char* nonnull name)
 {
@@ -617,12 +583,10 @@ var* nullable var_find_raw(var_scope* nullable s, const char* nonnull name)
         return NULL;
 }
 
-
 var* nullable var_find(var_scope* nullable s, const char* nonnull name)
 {
         return var_deref(s, var_find_raw(s, name));
 }
-
 
 /* the final target of a nameref chain, formatted as written (name[sub]) */
 char* nonnull var_nameref_target(var_scope* nonnull s, const char* nonnull name)
@@ -645,7 +609,6 @@ char* nonnull var_nameref_target(var_scope* nonnull s, const char* nonnull name)
         return n ? n : xstrdup("");
 }
 
-
 var* nullable var_resolve_ex(var_scope* nullable s, const char* nonnull name,
                              const char* nullable sub, char* nullable* nullable sub_out,
                              char* nullable* nullable name_out, int* nullable conflict,
@@ -667,7 +630,6 @@ var* nullable var_resolve_ex(var_scope* nullable s, const char* nonnull name,
         return nameref_walk(s, name, sub, sub_out, name_out, conflict, circular);
 }
 
-
 var* nullable var_resolve(var_scope* nullable s, const char* nonnull name,
                           const char* nullable sub, char* nullable* nullable sub_out,
                           int* nullable conflict)
@@ -675,12 +637,10 @@ var* nullable var_resolve(var_scope* nullable s, const char* nonnull name,
         return var_resolve_ex(s, name, sub, sub_out, NULL, conflict, NULL);
 }
 
-
 var* nullable var_find_local(var_scope* nullable s, const char* nonnull name)
 {
         return var_deref(s, var_find_local_raw(s, name));
 }
-
 
 var* nonnull var_create(var_scope* nonnull s, const char* nonnull name)
 {
@@ -704,7 +664,6 @@ var* nonnull var_create(var_scope* nonnull s, const char* nonnull name)
         return v;
 }
 
-
 int var_name_noassign(const char* nonnull name)
 {
         size_t n = strcspn(name, "[");
@@ -714,7 +673,6 @@ int var_name_noassign(const char* nonnull name)
                NOASSIGN_IS("FUNCNAME") || NOASSIGN_IS("GROUPS");
 #undef NOASSIGN_IS
 }
-
 
 var* nonnull var_set(var_scope* nonnull s, const char* nonnull name)
 {
@@ -741,7 +699,6 @@ var* nonnull var_set(var_scope* nonnull s, const char* nonnull name)
         return created;
 }
 
-
 void var_remove(var_scope* nullable s, const char* nonnull name)
 {
         if (!s)
@@ -765,7 +722,6 @@ void var_remove(var_scope* nullable s, const char* nonnull name)
         }
 }
 
-
 char* nullable var_get_str(var_scope* nullable s, const char* nonnull name)
 {
         var* nullable v = var_find(s, name);
@@ -780,7 +736,6 @@ char* nullable var_get_str(var_scope* nullable s, const char* nonnull name)
         return v->value;
 }
 
-
 int var_is_set(var_scope* nullable s, const char* nonnull name)
 {
         var* nullable v = var_find(s, name);
@@ -794,7 +749,6 @@ int var_is_set(var_scope* nullable s, const char* nonnull name)
                 return v->assoc_len > 0;
         return v->value != NULL;
 }
-
 
 void var_array_set(var* nonnull v, size_t idx, const char* nonnull val)
 {
@@ -837,7 +791,6 @@ void var_array_set(var* nonnull v, size_t idx, const char* nonnull val)
         v->array[idx] = xstrdup(val);
 }
 
-
 char* nullable var_assoc_get(const var* nonnull v, const char* nonnull key)
 {
         if (v->assoc_hash) {
@@ -852,7 +805,6 @@ char* nullable var_assoc_get(const var* nonnull v, const char* nonnull key)
         return NULL;
 }
 
-
 void var_assoc_clear(var* nonnull v)
 {
         for (size_t i = 0; i < v->assoc_len; i++) {
@@ -864,7 +816,6 @@ void var_assoc_clear(var* nonnull v)
         v->assoc_hash = NULL;
         v->assoc_hcap = 0;
 }
-
 
 void var_assoc_remove(var* nonnull v, const char* nonnull key)
 {
@@ -890,7 +841,6 @@ void var_assoc_remove(var* nonnull v, const char* nonnull key)
         if (v->assoc_hash)
                 assoc_hash_rebuild(v);
 }
-
 
 /* bash's attribute letters, in bash's order (a A f i n r t x c l u) */
 void var_attr_letters(int attrs, char* nonnull buf, size_t n)
@@ -926,7 +876,6 @@ void var_attr_letters(int attrs, char* nonnull buf, size_t n)
 #undef ATTR_PUT
         buf[k] = 0;
 }
-
 
 void var_assoc_set(var* nonnull v, const char* nonnull key, const char* nonnull val)
 {
@@ -975,7 +924,6 @@ void var_assoc_set(var* nonnull v, const char* nonnull key, const char* nonnull 
                 v->assoc_hash[assoc_hash_slot(v, key)] = v->assoc_len;
 }
 
-
 void var_clear(var* nonnull v)
 {
         free(v->value);
@@ -993,4 +941,3 @@ void var_clear(var* nonnull v)
         v->assoc_cap = 0;
         locale_var_touched(v->name);
 }
-

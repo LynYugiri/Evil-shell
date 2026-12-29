@@ -15,7 +15,6 @@
 #include <readline/readline.h>
 #endif
 
-
 #define CA_ALIAS (1ul << 0)
 
 #define CA_ARRAYVAR (1ul << 1)
@@ -64,7 +63,6 @@
 
 #define CA_VARIABLE (1ul << 23)
 
-
 #define COPT_DEFAULT (1ul << 1)
 
 #define COPT_FILENAMES (1ul << 2)
@@ -83,13 +81,11 @@
 
 #define COPT_FULLQUOTE (1ul << 9)
 
-
 #define DEFAULTCMD "_DefaultCmD_"
 
 #define EMPTYCMD "_EmptycmD_"
 
 #define INITIALWORD "_InitialWorD_"
-
 
 static comp_entry* nullable comp_table;
 
@@ -100,7 +96,6 @@ static char* nullable pcomp_curcmd;
 static int comp_initialized;
 
 static int comp_running;
-
 
 static const struct comp_action_def {
         const char* nonnull name;
@@ -134,7 +129,6 @@ static const struct comp_action_def {
     {NULL, 0, 0},
 };
 
-
 static const struct comp_option_def {
         const char* nonnull name;
         unsigned long flag;
@@ -150,7 +144,6 @@ static const struct comp_option_def {
     {"plusdirs", COPT_PLUSDIRS},
     {NULL, 0},
 };
-
 
 /* ================= small helpers ================= */
 
@@ -169,7 +162,6 @@ static void compspec_free(compspec* nullable cs)
         cs->funcname = cs->command = cs->filterpat = NULL;
 }
 
-
 static void compspec_copy_into(compspec* nonnull dst, const compspec* nonnull src)
 {
         dst->actions = src->actions;
@@ -183,7 +175,6 @@ static void compspec_copy_into(compspec* nonnull dst, const compspec* nonnull sr
         dst->filterpat = src->filterpat ? xstrdup(src->filterpat) : NULL;
 }
 
-
 static comp_entry* nullable comp_find(const char* nonnull name)
 {
         for (comp_entry* nullable e = comp_table; e; e = e->next)
@@ -191,7 +182,6 @@ static comp_entry* nullable comp_find(const char* nonnull name)
                         return e;
         return NULL;
 }
-
 
 static int comp_insert(const char* nonnull name, const compspec* nonnull src)
 {
@@ -212,7 +202,6 @@ static int comp_insert(const char* nonnull name, const compspec* nonnull src)
         return 1;
 }
 
-
 static int comp_remove(const char* nonnull name)
 {
         comp_entry* nullable* nonnull pp = &comp_table;
@@ -230,7 +219,6 @@ static int comp_remove(const char* nonnull name)
         return 0;
 }
 
-
 static void comp_flush(void)
 {
         while (comp_table) {
@@ -242,7 +230,6 @@ static void comp_flush(void)
         }
 }
 
-
 static int action_index(const char* nonnull name)
 {
         for (int i = 0; comp_actions[i].name; i++)
@@ -250,7 +237,6 @@ static int action_index(const char* nonnull name)
                         return i;
         return -1;
 }
-
 
 static unsigned long action_opt(char c)
 {
@@ -260,7 +246,6 @@ static unsigned long action_opt(char c)
         return 0;
 }
 
-
 static int option_index(const char* nonnull name)
 {
         for (int i = 0; comp_options[i].name; i++)
@@ -269,12 +254,10 @@ static int option_index(const char* nonnull name)
         return -1;
 }
 
-
 static int comp_prefix(const char* nonnull cand, const char* nonnull word)
 {
         return !*word || !strncmp(cand, word, strlen(word));
 }
-
 
 static char* nonnull comp_dequote(const char* nonnull s)
 {
@@ -293,12 +276,10 @@ static char* nonnull comp_dequote(const char* nonnull s)
         return sb_finish(&b);
 }
 
-
 static void comp_push_copy(strvec* nonnull out, const char* nonnull s)
 {
         sv_push(out, xstrdup(s));
 }
-
 
 static void comp_sort_unique(strvec* nonnull v)
 {
@@ -317,7 +298,6 @@ static void comp_sort_unique(strvec* nonnull v)
                 v->v[v->len] = NULL;
 }
 
-
 static void comp_append_filtered(strvec* nonnull out, strvec* nonnull src,
                                  const char* nonnull word)
 {
@@ -325,7 +305,6 @@ static void comp_append_filtered(strvec* nonnull out, strvec* nonnull src,
                 if (comp_prefix(src->v[i], word))
                         comp_push_copy(out, src->v[i]);
 }
-
 
 static char* nonnull comp_quote_sh(const char* nonnull s)
 {
@@ -342,14 +321,12 @@ static char* nonnull comp_quote_sh(const char* nonnull s)
         return sb_finish(&b);
 }
 
-
 /* ================= line/word splitting ================= */
 
 static int is_comp_break_char(const char* nonnull breaks, char c)
 {
         return c && strchr(breaks, c) != NULL;
 }
-
 
 /* Skip a balanced $(...), ${...}, $((...)), `...`, or quoted string starting at *IP.
  * Returns after the closing delimiter; advances at least one byte. */
@@ -425,7 +402,6 @@ static void comp_skip_balanced(const char* nonnull s, size_t* nonnull ip)
         *ip = i + 1;
 }
 
-
 /* Split a raw shell word list (-W) into raw tokens, quotes preserved. */
 static void split_raw_words(const char* nonnull s, strvec* nonnull out)
 {
@@ -456,7 +432,6 @@ static void split_raw_words(const char* nonnull s, strvec* nonnull out)
         }
 }
 
-
 static void comp_word_push(strvec* nonnull words, const char* nonnull line,
                            size_t start, size_t end, size_t point, int* nonnull cword)
 {
@@ -465,7 +440,6 @@ static void comp_word_push(strvec* nonnull words, const char* nonnull line,
         if (start < point && point <= end)
                 *cword = idx;
 }
-
 
 /* Break line into COMP_WORDS-style tokens using COMP_WORDBREAKS. */
 static void split_comp_words(const char* nonnull line, size_t len, size_t point,
@@ -557,7 +531,6 @@ static void split_comp_words(const char* nonnull line, size_t len, size_t point,
                 *cword = (int)words->len - 1;
 }
 
-
 static int comp_char_offset(const char* nonnull s, int byte_off)
 {
         int count = 0;
@@ -567,9 +540,7 @@ static int comp_char_offset(const char* nonnull s, int byte_off)
         return count;
 }
 
-
 /* shell-ish token with byte offsets, quotes preserved */
-
 
 static void line_toks_free(line_toks* nonnull t)
 {
@@ -578,7 +549,6 @@ static void line_toks_free(line_toks* nonnull t)
         free(t->v);
         memset(t, 0, sizeof(*t));
 }
-
 
 static void line_toks_push(line_toks* nonnull t, const char* nonnull s, size_t start, size_t end)
 {
@@ -592,18 +562,15 @@ static void line_toks_push(line_toks* nonnull t, const char* nonnull s, size_t s
         t->len++;
 }
 
-
 static int is_cmd_sep(char c)
 {
         return c == ';' || c == '|' || c == '&' || c == '(' || c == ')' || c == '\n';
 }
 
-
 static int is_line_space(char c)
 {
         return c == ' ' || c == '\t' || c == '\r';
 }
-
 
 /* tokenize [from,len) into simple command words, stopping at separators */
 static void split_shell_tokens(const char* nonnull s, size_t len, size_t from,
@@ -657,7 +624,6 @@ static void split_shell_tokens(const char* nonnull s, size_t len, size_t from,
         }
 }
 
-
 static int tok_is_assignment(const char* nonnull t)
 {
         const char* nullable eq = strchr(t, '=');
@@ -672,7 +638,6 @@ static int tok_is_assignment(const char* nonnull t)
                         return 0;
         return 1;
 }
-
 
 static size_t find_cmd_start(const char* nonnull line, size_t point)
 {
@@ -695,7 +660,6 @@ static size_t find_cmd_start(const char* nonnull line, size_t point)
         }
         return seg;
 }
-
 
 static void analyze_command_line(const char* nonnull line, size_t len, int start,
                                  int end, cmd_context* nonnull ctx)
@@ -737,7 +701,6 @@ static void analyze_command_line(const char* nonnull line, size_t len, int start
         line_toks_free(&toks);
 }
 
-
 /* dequoted current action word for matching; file globbing keeps raw word */
 static int comp_word_is_whitespace_only(const char* nonnull line, int start)
 {
@@ -747,9 +710,7 @@ static int comp_word_is_whitespace_only(const char* nonnull line, int start)
         return 1;
 }
 
-
 /* ================= action generators ================= */
-
 
 static void collect_vars(shell* nonnull sh, int mode, const char* nonnull word, strvec* nonnull out)
 {
@@ -771,7 +732,6 @@ static void collect_vars(shell* nonnull sh, int mode, const char* nonnull word, 
         sv_free(&names);
 }
 
-
 static void collect_functions(shell* nonnull sh, const char* nonnull word, strvec* nonnull out)
 {
         strvec names;
@@ -783,7 +743,6 @@ static void collect_functions(shell* nonnull sh, const char* nonnull word, strve
         sv_free(&names);
 }
 
-
 static void collect_aliases(const char* nonnull word, strvec* nonnull out)
 {
         strvec names;
@@ -793,7 +752,6 @@ static void collect_aliases(const char* nonnull word, strvec* nonnull out)
         comp_append_filtered(out, &names, word);
         sv_free(&names);
 }
-
 
 static void collect_builtins(shell* nonnull sh, int mode, const char* nonnull word,
                              strvec* nonnull out)
@@ -824,7 +782,6 @@ static void collect_builtins(shell* nonnull sh, int mode, const char* nonnull wo
         sv_free(&names);
 }
 
-
 static void collect_hostnames(shell* nonnull sh, const char* nonnull word, strvec* nonnull out)
 {
         const char* nullable hf = var_get_str(sh->scope, "HOSTFILE");
@@ -854,7 +811,6 @@ static void collect_hostnames(shell* nonnull sh, const char* nonnull word, strve
         free(line);
         fclose(f);
 }
-
 
 static void collect_file_field(const char* nonnull path, const char* nonnull word,
                                strvec* nonnull out, int service_mode)
@@ -900,7 +856,6 @@ static void collect_file_field(const char* nonnull path, const char* nonnull wor
         fclose(f);
 }
 
-
 static void collect_jobs(shell* nonnull sh, int mode, const char* nonnull word, strvec* nonnull out)
 {
         for (job* nullable j = sh->js.jobs; j; j = j->next) {
@@ -926,7 +881,6 @@ static void collect_jobs(shell* nonnull sh, int mode, const char* nonnull word, 
         }
 }
 
-
 static void collect_bindings(const char* nonnull word, strvec* nonnull out)
 {
 #if defined(HAVE_READLINE)
@@ -945,7 +899,6 @@ static void collect_bindings(const char* nonnull word, strvec* nonnull out)
         (void)out;
 #endif
 }
-
 
 static void collect_path_commands(shell* nonnull sh, const char* nonnull word,
                                   strvec* nonnull out)
@@ -987,7 +940,6 @@ static void collect_path_commands(shell* nonnull sh, const char* nonnull word,
                 p = colon + 1;
         }
 }
-
 
 static void collect_commands(shell* nonnull sh, const char* nonnull word, strvec* nonnull out)
 {
@@ -1056,7 +1008,6 @@ static void collect_commands(shell* nonnull sh, const char* nonnull word, strvec
         collect_path_commands(sh, word, out);
 }
 
-
 static char* nonnull expand_tilde_path(const char* nonnull path)
 {
         if (path[0] != '~')
@@ -1092,7 +1043,6 @@ static char* nonnull expand_tilde_path(const char* nonnull path)
         sb_puts(&b, slash);
         return sb_finish(&b);
 }
-
 
 static void collect_file_candidates(const char* nonnull word, int dir_only, strvec* nonnull out)
 {
@@ -1143,7 +1093,6 @@ static void collect_file_candidates(const char* nonnull word, int dir_only, strv
         free(base);
         free(dirpart);
 }
-
 
 static void gen_actions(comp_ctx* nonnull cc, unsigned long actions, const char* nonnull word,
                         strvec* nonnull out)
@@ -1243,7 +1192,6 @@ static void gen_actions(comp_ctx* nonnull cc, unsigned long actions, const char*
                 collect_vars(sh, 0, word, out);
 }
 
-
 static void gen_globpat_matches(const compspec* nonnull cs, strvec* nonnull out)
 {
         if (!cs->globpat)
@@ -1256,7 +1204,6 @@ static void gen_globpat_matches(const compspec* nonnull cs, strvec* nonnull out)
                 globfree(&g);
         }
 }
-
 
 static void gen_wordlist_matches(shell* nonnull sh, const compspec* nonnull cs,
                                  const char* nonnull word, strvec* nonnull out)
@@ -1300,13 +1247,11 @@ static void gen_wordlist_matches(shell* nonnull sh, const compspec* nonnull cs,
         sv_free(&raw);
 }
 
-
 static void comp_unset_var(shell* nonnull sh, const char* nonnull name)
 {
         for (var_scope* nullable s = sh->scope; s; s = s->parent)
                 var_remove(s, name);
 }
-
 
 static void comp_set_scalar(shell* nonnull sh, const char* nonnull name,
                             const char* nonnull value, int exported)
@@ -1322,7 +1267,6 @@ static void comp_set_scalar(shell* nonnull sh, const char* nonnull name,
         if (exported)
                 v->attrs |= V_EXPORT;
 }
-
 
 static void comp_set_array(shell* nonnull sh, const char* nonnull name,
                            const strvec* nonnull values)
@@ -1340,7 +1284,6 @@ static void comp_set_array(shell* nonnull sh, const char* nonnull name,
                 var_array_set(v, i, values->v[i]);
 }
 
-
 /* break-split words for COMP_WORDS */
 static char** nullable comp_break_words(shell* nonnull sh, const char* nonnull line,
                                         size_t len, size_t point, int* nonnull cword,
@@ -1351,7 +1294,6 @@ static char** nullable comp_break_words(shell* nonnull sh, const char* nonnull l
         split_comp_words(line, len, point, breaks, store, cword);
         return NULL;
 }
-
 
 static void gen_function_matches(comp_ctx* nonnull cc, const compspec* nonnull cs,
                                  const char* nonnull word, strvec* nonnull out)
@@ -1430,7 +1372,6 @@ static void gen_function_matches(comp_ctx* nonnull cc, const compspec* nonnull c
         sv_free(&words);
 }
 
-
 #if defined(HAVE_READLINE)
 static char* nullable capture_command_output(shell* nonnull sh, const char* nonnull command)
 {
@@ -1494,7 +1435,6 @@ static void split_command_output(char* nonnull text, strvec* nonnull out)
                 sb_free(&cur);
 }
 #endif
-
 
 static void gen_command_matches(comp_ctx* nonnull cc, const compspec* nonnull cs,
                                 const char* nonnull word, strvec* nonnull out)
@@ -1574,7 +1514,6 @@ static void gen_command_matches(comp_ctx* nonnull cc, const compspec* nonnull cs
 #endif
 }
 
-
 static int comp_filter_matches(strvec* nonnull list, const char* nonnull filterpat,
                                const char* nonnull word)
 {
@@ -1617,7 +1556,6 @@ static int comp_filter_matches(strvec* nonnull list, const char* nonnull filterp
         return 1;
 }
 
-
 static void comp_apply_prefix_suffix(strvec* nonnull list, const char* nullable prefix,
                                      const char* nullable suffix)
 {
@@ -1633,7 +1571,6 @@ static void comp_apply_prefix_suffix(strvec* nonnull list, const char* nullable 
                 list->v[i] = n;
         }
 }
-
 
 /* Generate candidates for CS against WORD. Returns number of matches.
  * *foundp receives nonzero when a compspec was applicable. */
@@ -1691,9 +1628,7 @@ static int gen_compspec_completions(comp_ctx* nonnull cc, const compspec* nonnul
         return (int)out->len;
 }
 
-
 /* ================= parsing/printing/builtins ================= */
-
 
 static void parsed_comp_free(parsed_comp* nonnull p)
 {
@@ -1708,7 +1643,6 @@ static void parsed_comp_free(parsed_comp* nonnull p)
         p->globpat = p->words = p->prefix = p->suffix = NULL;
         p->funcname = p->command = p->filterpat = p->varname = NULL;
 }
-
 
 static void comp_usage(const char* nonnull tool)
 {
@@ -1725,7 +1659,6 @@ static void comp_usage(const char* nonnull tool)
         else
                 fprintf(stderr, "compopt: usage: compopt [-o|+o option] [-DEI] [name ...]\n");
 }
-
 
 static int parse_comp_action_opts(const char* nonnull tool, int argc,
                                   char* nullable* nonnull argv, parsed_comp* nonnull p,
@@ -1891,7 +1824,6 @@ static int parse_comp_action_opts(const char* nonnull tool, int argc,
         return 0;
 }
 
-
 static void print_comp_options(unsigned long copts, int full)
 {
         for (int i = 0; comp_options[i].name; i++) {
@@ -1902,7 +1834,6 @@ static void print_comp_options(unsigned long copts, int full)
         }
 }
 
-
 static void print_comp_actions(unsigned long acts)
 {
         for (int i = 0; comp_actions[i].name; i++)
@@ -1912,7 +1843,6 @@ static void print_comp_actions(unsigned long acts)
                 if (!comp_actions[i].opt && (acts & comp_actions[i].flag))
                         printf("-A %s ", comp_actions[i].name);
 }
-
 
 static void print_sq_arg(const char* nullable arg, const char* nonnull flag)
 {
@@ -1928,13 +1858,11 @@ static void print_sq_arg(const char* nullable arg, const char* nonnull flag)
         printf("' ");
 }
 
-
 static void print_plain_arg(const char* nullable arg, const char* nonnull flag)
 {
         if (arg)
                 printf("%s %s ", flag, arg);
 }
-
 
 static void print_cmd_name(const char* nonnull cmd)
 {
@@ -1949,7 +1877,6 @@ static void print_cmd_name(const char* nonnull cmd)
         else
                 printf("%s", cmd);
 }
-
 
 static void print_one_completion(const char* nonnull cmd, const compspec* nonnull cs)
 {
@@ -1967,7 +1894,6 @@ static void print_one_completion(const char* nonnull cmd, const compspec* nonnul
         printf("\n");
 }
 
-
 static void print_compopt_line(const char* nonnull cmd, const compspec* nonnull cs)
 {
         printf("compopt ");
@@ -1976,13 +1902,11 @@ static void print_compopt_line(const char* nonnull cmd, const compspec* nonnull 
         printf("\n");
 }
 
-
 static void print_all_completions(void)
 {
         for (comp_entry* nullable e = comp_table; e; e = e->next)
                 print_one_completion(e->name, &e->cs);
 }
-
 
 static int print_cmd_completions(const char* nonnull tool, int argc, char* nullable* nonnull argv,
                                  int from)
@@ -2000,7 +1924,6 @@ static int print_cmd_completions(const char* nonnull tool, int argc, char* nulla
         return ret;
 }
 
-
 static int remove_cmd_completions(const char* nonnull tool, int argc, char* nullable* nonnull argv,
                                   int from)
 {
@@ -2013,7 +1936,6 @@ static int remove_cmd_completions(const char* nonnull tool, int argc, char* null
         }
         return ret;
 }
-
 
 static int comp_target_name(const parsed_comp* nonnull p, const char* nullable* nonnull out)
 {
@@ -2031,7 +1953,6 @@ static int comp_target_name(const parsed_comp* nonnull p, const char* nullable* 
         }
         return 0;
 }
-
 
 static int parse_compopt(int argc, char* nullable* nonnull argv, unsigned long* nonnull on,
                          unsigned long* nonnull off, int* nonnull Dflag, int* nonnull Eflag,
@@ -2098,7 +2019,6 @@ static int parse_compopt(int argc, char* nullable* nonnull argv, unsigned long* 
         }
         return 0;
 }
-
 
 int evil_complete_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
@@ -2181,7 +2101,6 @@ int evil_complete_command(shell* nonnull sh, int argc, char* nullable* nonnull a
         return ret;
 }
 
-
 int evil_compgen_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
         if (argc == 1)
@@ -2250,7 +2169,6 @@ int evil_compgen_command(shell* nonnull sh, int argc, char* nullable* nonnull ar
         return ret;
 }
 
-
 int evil_compopt_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
         (void)sh;
@@ -2310,7 +2228,6 @@ int evil_compopt_command(shell* nonnull sh, int argc, char* nullable* nonnull ar
         }
         return ret;
 }
-
 
 /* ================= readline glue ================= */
 
@@ -2607,7 +2524,6 @@ static char** nullable evil_attempt_completion(const char* nonnull text, int sta
 }
 #endif
 
-
 void evil_completion_init(void)
 {
         if (comp_initialized)
@@ -2624,4 +2540,3 @@ void evil_completion_init(void)
         rl_char_is_quoted_p = evil_char_is_quoted;
 #endif
 }
-

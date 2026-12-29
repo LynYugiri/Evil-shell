@@ -468,98 +468,98 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 free(rl);
                 nread = (int)line.len;
         } else
-        for (;;) {
-                if (maxchars >= 0 && nread >= maxchars)
-                        break;
-                char c;
-                int r = read_one(sh, &rd, &c, timeout_ms);
-                if (r == -2) {
-                        status = 142;
-                        break;
-                }
-                if (r < -2) {
-                        status = -r;
-                        break;
-                }
-                if (r <= 0) {
-                        eof = 1;
-                        if (r < 0)
-                                status = 1;
-                        break;
-                }
-                if (c == '\0' && delim != '\0')
-                        continue; /* bash skips NUL bytes */
-                int escaped = 0;
-                if (!raw && c == '\\') {
-                        char d;
-                        int r2 = read_one(sh, &rd, &d, timeout_ms);
-                        if (r2 < -2) {
-                                status = -r2;
+                for (;;) {
+                        if (maxchars >= 0 && nread >= maxchars)
+                                break;
+                        char c;
+                        int r = read_one(sh, &rd, &c, timeout_ms);
+                        if (r == -2) {
+                                status = 142;
                                 break;
                         }
-                        if (r2 <= 0) {
+                        if (r < -2) {
+                                status = -r;
+                                break;
+                        }
+                        if (r <= 0) {
                                 eof = 1;
+                                if (r < 0)
+                                        status = 1;
                                 break;
                         }
-                        if (d == '\n')
-                                continue; /* line continuation */
-                        c = d;
-                        escaped = 1;
-                }
-                if (maxchars >= 0) {
-                        /* -n/-N count characters, not bytes */
-                        char chbuf[MB_LEN_MAX];
-                        size_t chn = 0;
-                        chbuf[chn++] = c;
-                        int complete = 0;
-                        while (!complete) {
-                                mbstate_t mst;
-                                memset(&mst, 0, sizeof(mst));
-                                wchar_t wc;
-                                size_t rr = mbrtowc(&wc, chbuf, chn, &mst);
-                                if (rr != (size_t)-2) {
-                                        break;
-                                }
-                                char c2;
-                                int r2 = read_one(sh, &rd, &c2, timeout_ms);
+                        if (c == '\0' && delim != '\0')
+                                continue; /* bash skips NUL bytes */
+                        int escaped = 0;
+                        if (!raw && c == '\\') {
+                                char d;
+                                int r2 = read_one(sh, &rd, &d, timeout_ms);
                                 if (r2 < -2) {
                                         status = -r2;
                                         break;
                                 }
                                 if (r2 <= 0) {
                                         eof = 1;
-                                        if (r2 < 0)
-                                                status = 1;
                                         break;
                                 }
-                                if (chn < sizeof(chbuf))
-                                        chbuf[chn++] = c2;
+                                if (d == '\n')
+                                        continue; /* line continuation */
+                                c = d;
+                                escaped = 1;
                         }
-                        if (status >= 128)
+                        if (maxchars >= 0) {
+                                /* -n/-N count characters, not bytes */
+                                char chbuf[MB_LEN_MAX];
+                                size_t chn = 0;
+                                chbuf[chn++] = c;
+                                int complete = 0;
+                                while (!complete) {
+                                        mbstate_t mst;
+                                        memset(&mst, 0, sizeof(mst));
+                                        wchar_t wc;
+                                        size_t rr = mbrtowc(&wc, chbuf, chn, &mst);
+                                        if (rr != (size_t)-2) {
+                                                break;
+                                        }
+                                        char c2;
+                                        int r2 = read_one(sh, &rd, &c2, timeout_ms);
+                                        if (r2 < -2) {
+                                                status = -r2;
+                                                break;
+                                        }
+                                        if (r2 <= 0) {
+                                                eof = 1;
+                                                if (r2 < 0)
+                                                        status = 1;
+                                                break;
+                                        }
+                                        if (chn < sizeof(chbuf))
+                                                chbuf[chn++] = c2;
+                                }
+                                if (status >= 128)
+                                        break;
+                                if (!exact && !escaped && chn == 1 && chbuf[0] == delim)
+                                        break;
+                                if (escaped)
+                                        sb_putc(&line, '\001');
+                                for (size_t k = 0; k < chn; k++)
+                                        sb_putc(&line, chbuf[k]);
+                                nread++;
+                                continue;
+                        }
+                        if (!exact && !escaped && c == delim)
                                 break;
-                        if (!exact && !escaped && chn == 1 && chbuf[0] == delim)
-                                break;
-                        if (escaped)
+                        if (escaped) {
+                                /* protect from field splitting (removed later) */
                                 sb_putc(&line, '\001');
-                        for (size_t k = 0; k < chn; k++)
-                                sb_putc(&line, chbuf[k]);
-                        nread++;
-                        continue;
-                }
-                if (!exact && !escaped && c == delim)
-                        break;
-                if (escaped) {
-                        /* protect from field splitting (removed later) */
-                        sb_putc(&line, '\001');
+                                sb_putc(&line, c);
+                                nread++;
+                                continue;
+                        }
                         sb_putc(&line, c);
                         nread++;
-                        continue;
+                        if (exact && nread >= maxchars)
+                                break;
                 }
-                sb_putc(&line, c);
-                nread++;
-                if (exact && nread >= maxchars)
-                        break;
-        }
 
         reader_finish(&rd);
 

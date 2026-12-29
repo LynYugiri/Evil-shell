@@ -92,11 +92,9 @@ static int edit_startup_hook(void)
 }
 #endif
 
-
 static int initialized;
 
 static int editing_mode_vi;
-
 
 void evil_readline_reedit(const char* nonnull line)
 {
@@ -110,7 +108,6 @@ void evil_readline_reedit(const char* nonnull line)
 #endif
 }
 
-
 int evil_readline_is_enabled(void)
 {
 #if defined(HAVE_READLINE)
@@ -119,7 +116,6 @@ int evil_readline_is_enabled(void)
         return 0;
 #endif
 }
-
 
 void evil_readline_set_editing_mode(int vi)
 {
@@ -136,7 +132,6 @@ void evil_readline_set_editing_mode(int vi)
 #endif
 }
 
-
 int evil_readline_get_editing_mode(void)
 {
 #if defined(HAVE_READLINE)
@@ -145,7 +140,6 @@ int evil_readline_get_editing_mode(void)
         return editing_mode_vi;
 #endif
 }
-
 
 void evil_readline_init(void)
 {
@@ -168,7 +162,6 @@ void evil_readline_init(void)
 #endif
 }
 
-
 char* nullable evil_readline_read(const char* nonnull prompt)
 {
         evil_readline_init();
@@ -189,7 +182,6 @@ char* nullable evil_readline_read(const char* nonnull prompt)
         return line;
 #endif
 }
-
 
 char* nullable evil_readline_read_edit(FILE* nonnull instream,
                                        const evil_readline_edit_opts* nonnull opts,
@@ -269,14 +261,12 @@ char* nullable evil_readline_read_edit(FILE* nonnull instream,
 #endif
 }
 
-
 int evil_readline_take_interrupt(void)
 {
         int r = readline_interrupted;
         readline_interrupted = 0;
         return r;
 }
-
 
 void evil_readline_add_history(const char* nonnull line)
 {
@@ -287,7 +277,6 @@ void evil_readline_add_history(const char* nonnull line)
 #endif
 }
 
-
 int evil_readline_history_number(void)
 {
 #if defined(HAVE_READLINE)
@@ -297,4 +286,3 @@ int evil_readline_history_number(void)
         return 1;
 #endif
 }
-

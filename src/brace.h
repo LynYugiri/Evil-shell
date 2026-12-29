@@ -7,7 +7,9 @@
 #define BR_ALIGN 8
 #define BR_TEXT_CHUNK (64 * 1024)
 
-enum { BT_NONE = 0, BT_COMMA = 1, BT_SEQ = 2 };
+enum { BT_NONE = 0,
+       BT_COMMA = 1,
+       BT_SEQ = 2 };
 
 typedef struct brace_piece {
         const char* nonnull p;
@@ -35,7 +37,7 @@ typedef struct brace_span {
 
 typedef struct brace_ctx {
         arena* nonnull ast;
-        int overflow; /* a generated group could not be represented */
+        int overflow;              /* a generated group could not be represented */
         const char* nullable root; /* original text for span offset lookup */
         const brace_span* nullable spans;
         size_t nspans;

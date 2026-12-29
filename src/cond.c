@@ -6,7 +6,6 @@
 #include "expand.h"
 #include "pattern.h"
 
-
 static cond_node* nullable cp_or(cctx* nonnull c, arena* nonnull a);
 
 static cond_node* nullable cp_and(cctx* nonnull c, arena* nonnull a);
@@ -22,7 +21,6 @@ enum { CT_END,
        CT_LT,
        CT_GT,
        CT_BANG };
-
 
 static void c_next(cctx* nonnull c)
 {
@@ -175,7 +173,6 @@ static void c_next(cctx* nonnull c)
                 c->type = CT_END;
 }
 
-
 static int file_test(const char* nonnull op, const char* nonnull arg)
 {
         if (op[0] != '-' || !op[1] || op[2])
@@ -184,12 +181,10 @@ static int file_test(const char* nonnull op, const char* nonnull arg)
         return r < 0 ? 0 : r;
 }
 
-
 static int option_test(shell* nonnull sh, const char* nonnull name)
 {
         return shell_option_on(sh, name);
 }
-
 
 static int unary_test(shell* nonnull sh, const char* nonnull op, const char* nonnull arg, int* nonnull error)
 {
@@ -208,7 +203,6 @@ static int unary_test(shell* nonnull sh, const char* nonnull op, const char* non
         }
         return file_test(op, arg);
 }
-
 
 static int arith_cmp(shell* nonnull sh, const char* nonnull a, const char* nonnull op, const char* nonnull b, int* nonnull ok)
 {
@@ -230,13 +224,11 @@ static int arith_cmp(shell* nonnull sh, const char* nonnull a, const char* nonnu
         return x >= y;
 }
 
-
 static int file_cmp(const char* nonnull a, const char* nonnull op, const char* nonnull b)
 {
         int r = sh_file_cmp(a, op, b);
         return r < 0 ? 0 : r;
 }
-
 
 static char* nonnull regex_from_pattern(const char* nonnull s, const unsigned char* nullable q)
 {
@@ -254,7 +246,6 @@ static char* nonnull regex_from_pattern(const char* nonnull s, const unsigned ch
         }
         return sb_finish(&b);
 }
-
 
 static void set_rematch(shell* nonnull sh, const char* nonnull subject, regmatch_t* nonnull m, size_t nm)
 {
@@ -276,7 +267,6 @@ static void set_rematch(shell* nonnull sh, const char* nonnull subject, regmatch
         }
 }
 
-
 static void clear_rematch(shell* nonnull sh)
 {
         var* nullable v = var_find(sh->scope, "BASH_REMATCH");
@@ -284,7 +274,6 @@ static void clear_rematch(shell* nonnull sh)
                 return;
         var_array_clear(v);
 }
-
 
 static int regex_test(shell* nonnull sh, const char* nonnull subject, const char* nonnull pat, const unsigned char* nullable q,
                       int* nonnull error)
@@ -312,14 +301,12 @@ static int regex_test(shell* nonnull sh, const char* nonnull subject, const char
         return ok;
 }
 
-
 static int is_unary_op(const char* nonnull s, size_t n)
 {
         if (n != 2 || s[0] != '-')
                 return 0;
         return strchr("abcdefghkprstuwxGLNOSnzovR", s[1]) != NULL;
 }
-
 
 static int is_binary_op(const char* nonnull s, size_t n)
 {
@@ -331,9 +318,7 @@ static int is_binary_op(const char* nonnull s, size_t n)
         return 0;
 }
 
-
 /* ---------------- parse: text -> IR ---------------- */
-
 
 static void nv_push(nodevec* nonnull nv, cond_node* nonnull n)
 {
@@ -344,7 +329,6 @@ static void nv_push(nodevec* nonnull nv, cond_node* nonnull n)
         nv->v[nv->n++] = n;
 }
 
-
 static cond_node* nonnull cn_new(arena* nonnull a, cond_type t)
 {
         cond_node* nonnull n = arena_alloc(a, sizeof(*n));
@@ -353,19 +337,16 @@ static cond_node* nonnull cn_new(arena* nonnull a, cond_type t)
         return n;
 }
 
-
 static char* nonnull span_dup(arena* nonnull a, const char* nonnull s, const char* nonnull e)
 {
         return arena_strndup(a, s, (size_t)(e - s));
 }
-
 
 static cond_node* nullable cp_error(cctx* nonnull c)
 {
         c->syntax_error = 1;
         return NULL;
 }
-
 
 static cond_node* nonnull cn_chain(arena* nonnull a, cond_type t, nodevec* nonnull nv)
 {
@@ -385,7 +366,6 @@ static cond_node* nonnull cn_chain(arena* nonnull a, cond_type t, nodevec* nonnu
         nv->n = 0;
         return n;
 }
-
 
 static cond_node* nullable cp_primary(cctx* nonnull c, arena* nonnull a)
 {
@@ -454,7 +434,6 @@ static cond_node* nullable cp_primary(cctx* nonnull c, arena* nonnull a)
         return n;
 }
 
-
 static cond_node* nullable cp_not(cctx* nonnull c, arena* nonnull a)
 {
         if (c->type == CT_BANG) {
@@ -470,7 +449,6 @@ static cond_node* nullable cp_not(cctx* nonnull c, arena* nonnull a)
         }
         return cp_primary(c, a);
 }
-
 
 static cond_node* nullable cp_and(cctx* nonnull c, arena* nonnull a)
 {
@@ -493,7 +471,6 @@ static cond_node* nullable cp_and(cctx* nonnull c, arena* nonnull a)
         return cn_chain(a, COND_AND, &nv);
 }
 
-
 static cond_node* nullable cp_or(cctx* nonnull c, arena* nonnull a)
 {
         cond_node* nullable first = cp_and(c, a);
@@ -515,9 +492,7 @@ static cond_node* nullable cp_or(cctx* nonnull c, arena* nonnull a)
         return cn_chain(a, COND_OR, &nv);
 }
 
-
 /* ---------------- evaluate IR ---------------- */
-
 
 static int cn_eval(const cond_node* nonnull n, ectx* nonnull e)
 {
@@ -600,7 +575,6 @@ static int cn_eval(const cond_node* nonnull n, ectx* nonnull e)
         return 0;
 }
 
-
 /* -v/-o/-R, shared with test(1); returns -1 for other operators */
 int shell_unary_special(shell* nonnull sh, const char* nonnull op, const char* nonnull arg, int* nullable error)
 {
@@ -655,7 +629,6 @@ int shell_unary_special(shell* nonnull sh, const char* nonnull op, const char* n
         return -1;
 }
 
-
 cond_node* nullable cond_parse(arena* nonnull a, const char* nonnull start, const char* nonnull end, int extglob,
                                int no_comment, cond_word_fn nonnull compile, void* nullable owner,
                                const char* nonnull* nonnull next, const char* nonnull* nonnull err)
@@ -684,11 +657,9 @@ cond_node* nullable cond_parse(arena* nonnull a, const char* nonnull start, cons
         return n;
 }
 
-
 int cond_eval_node(shell* nonnull sh, const cond_node* nonnull n)
 {
         ectx e = {sh, 0};
         int v = cn_eval(n, &e);
         return e.error ? 2 : v;
 }
-

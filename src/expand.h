@@ -80,5 +80,4 @@ typedef struct {
         size_t n;
 } sw_piece;
 
-
 #endif

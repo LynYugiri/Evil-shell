@@ -11,44 +11,34 @@
 
 static shell* nullable g_sig_shell;
 
-
 /* stack of active redirect saves, so exception unwinding can restore them */
 static redir_save * nonnull * nullable g_save_stack;
 
 static int g_save_cap;
 
-
 static void rethrow(shell* nonnull sh) NORETURN;
-
 
 static char* nonnull command_to_text(const command* nullable c);
 
-
 static void exn_push_child(shell* nonnull sh, exn_frame* nonnull f);
-
 
 static void child_run(shell* nonnull sh, command* nonnull c, int in_fd, int out_fd,
                       int pipe_element) NORETURN;
-
 
 /* ================= external commands ================= */
 
 /* ---- command hash table ---- */
 static char* nullable search_path_exec(shell* nonnull sh, const char* nonnull cmd);
 
-
 static void exec_command_vector(shell* nonnull sh, char* nullable* nonnull argv, char* nullable* nonnull envp) NORETURN;
-
 
 /* ENOEXEC: bash re-executes itself with the file as a script, so the
  * script sees a fresh shell (only the exported environment). */
 static void run_script_child(shell* nonnull sh, const char* nonnull path, char* nullable* nonnull argv, char* nullable* nonnull envp) NORETURN;
 
-
 static int procsub_mark(shell* nonnull sh);
 
 static void procsub_close(shell* nonnull sh, int mark);
-
 
 /* ================= traps ================= */
 
@@ -56,21 +46,16 @@ static void install_signal_trap(shell* nonnull sh, int sig, const char* nullable
 
 static void trap_handler(int sig);
 
-
 /* DEBUG trap: runs before each simple command with $1 = line number */
 static int exec_text_at(shell* nonnull sh, const char* nonnull text, int line_base);
 
-
 static int exec_simple(shell* nonnull sh, command* nonnull c);
-
 
 /* restore the scratch arena to CP; with EVIL_DEBUG_ARENA the discarded
  * bytes are poisoned first so stale pointers do not read old data */
 static void scratch_restore(shell* nonnull sh, arena_checkpoint cp);
 
-
 static int exec_node_inner(shell* nonnull sh, command* nonnull c);
-
 
 /* ================= public entry ================= */
 
@@ -80,10 +65,8 @@ static hot_var hv_underscore = {NULL, 0};
 
 static hot_var hv_subshell = {NULL, 0};
 
-
 /* signals a forked child resets before running its own commands */
 static const int child_sigs[] = {SIGINT, SIGQUIT, SIGTERM, SIGPIPE, SIGTSTP, SIGTTIN, SIGTTOU};
-
 
 static const int fatal_sigs[] = {SIGHUP, SIGINT, SIGQUIT, SIGTERM};
 
@@ -97,7 +80,6 @@ static int g_save_n; /* active redirect-save depth (defined with the stack below
 
 static hot_var hv_pipestatus = {NULL, 0};
 
-
 static unsigned func_hash_bucket(const char* nonnull name)
 {
         unsigned h = 5381;
@@ -105,7 +87,6 @@ static unsigned func_hash_bucket(const char* nonnull name)
                 h = ((h << 5) + h) ^ *p;
         return h & (FUNC_HASH_BUCKETS - 1);
 }
-
 
 static var* nonnull hot_var_get(var_scope* nonnull scope, hot_var* nonnull hv, const char* nonnull name)
 {
@@ -117,7 +98,6 @@ static var* nonnull hot_var_get(var_scope* nonnull scope, hot_var* nonnull hv, c
         }
         return v;
 }
-
 
 /* a registered process-substitution fd is being reused as a redirect target */
 static void procsub_forget(shell* nonnull sh, int fd)
@@ -136,7 +116,6 @@ static void rethrow(shell* nonnull sh)
                 exit(sh->xs.exn_kind == EXN_EXIT ? sh->xs.exn_code : (sh->xs.exn_code ? sh->xs.exn_code : 1));
         longjmp(sh->xs.exn->jb, 1);
 }
-
 
 /* Run a trap action through the shared input stack. Exceptions that the
  * action leaves behind are rethrown to the trap's caller, as before. */
@@ -158,7 +137,6 @@ static int run_trap_text(shell* nonnull sh, const char* nonnull text)
         return st;
 }
 
-
 static int exn_status(shell* nonnull sh)
 {
         switch (sh->xs.exn_kind) {
@@ -175,7 +153,6 @@ static int exn_status(shell* nonnull sh)
         }
 }
 
-
 /* ================= helpers ================= */
 
 static int status_from_wait(int wstatus)
@@ -187,18 +164,15 @@ static int status_from_wait(int wstatus)
         return 1;
 }
 
-
 static int job_running(const job* nonnull j)
 {
         return !j->done && !j->stopped;
 }
 
-
 static int job_stopped(const job* nonnull j)
 {
         return j->stopped;
 }
-
 
 static job* nullable job_newest_state(shell* nonnull sh, const job* nullable older,
                                       int stopped)
@@ -214,7 +188,6 @@ static job* nullable job_newest_state(shell* nonnull sh, const job* nullable old
         }
         return best;
 }
-
 
 /* bash set_current_job/reset_current: stopped jobs win the '+' slot */
 static void set_current_job(shell* nonnull sh, job* nonnull j)
@@ -241,7 +214,6 @@ static void set_current_job(shell* nonnull sh, job* nonnull j)
         sh->js.previous = j;
 }
 
-
 static void reset_current(shell* nonnull sh)
 {
         job* nullable c = NULL;
@@ -260,7 +232,6 @@ static void reset_current(shell* nonnull sh)
         else
                 sh->js.current = sh->js.previous = NULL;
 }
-
 
 static job* nonnull job_add(shell* nonnull sh, const pid_t* nonnull pids, int n,
                             pid_t pgid, const char* nullable cmd,
@@ -295,7 +266,6 @@ static job* nonnull job_add(shell* nonnull sh, const pid_t* nonnull pids, int n,
         return j;
 }
 
-
 static void job_recompute(shell* nonnull sh, job* nonnull j)
 {
         int was_done = j->done, was_stopped = j->stopped;
@@ -328,7 +298,6 @@ static void job_recompute(shell* nonnull sh, job* nonnull j)
                 reset_current(sh);
 }
 
-
 static int job_update_pid(shell* nonnull sh, job* nonnull j, pid_t pid, int st)
 {
         for (int k = 0; k < j->npids; k++) {
@@ -350,7 +319,6 @@ static int job_update_pid(shell* nonnull sh, job* nonnull j, pid_t pid, int st)
         return 0;
 }
 
-
 static void procsub_update(shell* nonnull sh, pid_t pid, int st)
 {
         for (procsub* nullable p = sh->js.procs; p; p = p->next)
@@ -362,7 +330,6 @@ static void procsub_update(shell* nonnull sh, pid_t pid, int st)
                 }
 }
 
-
 static void record_child_status(shell* nonnull sh, pid_t pid, int st)
 {
         if (!sh_job_reaped(sh, pid, st))
@@ -370,7 +337,6 @@ static void record_child_status(shell* nonnull sh, pid_t pid, int st)
         if (!WIFCONTINUED(st))
                 sh_reaped_add(sh, pid, st);
 }
-
 
 static int pending_wait_signal(shell* nonnull sh)
 {
@@ -383,7 +349,6 @@ static int pending_wait_signal(shell* nonnull sh)
         }
         return 0;
 }
-
 
 /* Pop one status or wait for any child.  SIGCHLD is blocked around the
  * blocking wait so the handler cannot steal a status we are about to use. */
@@ -448,7 +413,6 @@ static int wait_next_child(shell* nonnull sh, int wait_builtin, pid_t* nonnull o
         }
 }
 
-
 void sh_update_winsize(shell* nonnull sh)
 {
         if (!sh->shopts.checkwinsize)
@@ -475,7 +439,6 @@ void sh_update_winsize(shell* nonnull sh)
         free(cv->value);
         cv->value = xstrdup(buf);
 }
-
 
 static int wait_for_pid(shell* nonnull sh, pid_t pid)
 {
@@ -509,7 +472,6 @@ static int wait_for_pid(shell* nonnull sh, pid_t pid)
         return status_from_wait(st);
 }
 
-
 /* collect dead background children. Stealing a foreground status is
  * harmless: its waiter recovers it from the reaped cache. */
 static void reap_children(shell* nonnull sh)
@@ -519,7 +481,6 @@ static void reap_children(shell* nonnull sh)
         if (sh->js.procs)
                 sh_procsub_prune(sh);
 }
-
 
 /* render one redirection back to text */
 static void render_redirect(strbuf* nonnull b, const redirect* nonnull r)
@@ -565,7 +526,6 @@ static void render_redirect(strbuf* nonnull b, const redirect* nonnull r)
                 sb_puts(b, r->target->text);
 }
 
-
 /* render a command back to (approximate) text for job listings */
 /* separate two rendered pieces: no space at the start of a line */
 static void cmd_sep(strbuf* nonnull b)
@@ -573,7 +533,6 @@ static void cmd_sep(strbuf* nonnull b)
         if (b->len && b->s[b->len - 1] != '\n' && b->s[b->len - 1] != ' ')
                 sb_putc(b, ' ');
 }
-
 
 static void cmd_render(strbuf* nonnull b, const command* nullable c)
 {
@@ -682,7 +641,6 @@ static void cmd_render(strbuf* nonnull b, const command* nullable c)
         }
 }
 
-
 static char* nonnull command_to_text(const command* nullable c)
 {
         strbuf b;
@@ -690,7 +648,6 @@ static char* nonnull command_to_text(const command* nullable c)
         cmd_render(&b, c);
         return sb_finish(&b);
 }
-
 
 /* update BASH_COMMAND before a command runs; cache by AST node */
 static void set_bash_command(shell* nonnull sh, const command* nullable c)
@@ -717,7 +674,6 @@ static void set_bash_command(shell* nonnull sh, const command* nullable c)
         v->value = txt;
 }
 
-
 static void sig_dirty_set(trap_state* nonnull ts, int sig, int dirty)
 {
         if (sig <= 0 || sig >= SH_MAX_SIG)
@@ -727,7 +683,6 @@ static void sig_dirty_set(trap_state* nonnull ts, int sig, int dirty)
         else
                 ts->sig_dirty &= ~(1ull << sig);
 }
-
 
 static void reset_child_signals(shell* nonnull sh)
 {
@@ -752,7 +707,6 @@ static void reset_child_signals(shell* nonnull sh)
         sh->ts.sigchld = 0;
 }
 
-
 /* bash keeps the job table for a plain `jobs' command in a subshell so
  * that `jobs | grep' still works; every other child starts empty */
 static int runs_jobs_builtin(shell* nonnull sh, command* nonnull c)
@@ -764,7 +718,6 @@ static int runs_jobs_builtin(shell* nonnull sh, command* nonnull c)
                 return 0;
         return sh_find_function(sh, "jobs") == NULL;
 }
-
 
 static void reset_subshell(shell* nonnull sh, int keep_jobs)
 {
@@ -804,7 +757,6 @@ static void reset_subshell(shell* nonnull sh, int keep_jobs)
                 sv->value = xstrdup(buf);
         }
 }
-
 
 /* run a locally-set EXIT trap before leaving a child process */
 static int child_exit_trap(shell* nonnull sh, int st)
@@ -860,7 +812,6 @@ static void child_run(shell* nonnull sh, command* nonnull c, int in_fd, int out_
         _exit(st & 0xff);
 }
 
-
 /* ================= environment ================= */
 
 static int strvec_contains(strvec* nonnull v, const char* nonnull s)
@@ -870,7 +821,6 @@ static int strvec_contains(strvec* nonnull v, const char* nonnull s)
                         return 1;
         return 0;
 }
-
 
 /* body part of a saved function definition: skip [function] name [()] */
 static const char* nonnull func_body_text(const char* nonnull src, const char* nonnull name)
@@ -900,7 +850,6 @@ static const char* nonnull func_body_text(const char* nonnull src, const char* n
         }
         return p;
 }
-
 
 static char* nullable* nonnull build_env(shell* nonnull sh)
 {
@@ -950,7 +899,6 @@ static char* nullable* nonnull build_env(shell* nonnull sh)
         return env.v;
 }
 
-
 static hashed_cmd* nullable hash_find(shell* nonnull sh, const char* nonnull name)
 {
         for (hashed_cmd* nullable h = sh->cmds.hashed; h; h = h->next)
@@ -958,7 +906,6 @@ static hashed_cmd* nullable hash_find(shell* nonnull sh, const char* nonnull nam
                         return h;
         return NULL;
 }
-
 
 /* parent-side PATH search used to fill the hash table */
 static char* nullable search_path_exec(shell* nonnull sh, const char* nonnull cmd) /* NOLINT */
@@ -1014,7 +961,6 @@ static void run_script_child(shell* nonnull sh, const char* nonnull path, char* 
         _exit(st & 0xff);
 }
 
-
 static void exec_command_vector(shell* nonnull sh, char* nullable* nonnull argv, char* nullable* nonnull envp)
 {
         const char* nullable cmd = argv[0];
@@ -1063,7 +1009,6 @@ static void exec_command_vector(shell* nonnull sh, char* nullable* nonnull argv,
         _exit(e == ENOENT ? 127 : 126);
 }
 
-
 /* ---- job control ---- */
 
 static void job_pgid_set(shell* nonnull sh, pid_t pid, pid_t pgid, int is_child)
@@ -1082,7 +1027,6 @@ static void job_pgid_set(shell* nonnull sh, pid_t pid, pid_t pgid, int is_child)
         }
 }
 
-
 static void terminal_give(shell* nonnull sh, pid_t pgid)
 {
         if (!sh->sess.job_control || !sh->sess.interactive)
@@ -1091,7 +1035,6 @@ static void terminal_give(shell* nonnull sh, pid_t pgid)
         sig_dirty_set(&sh->ts, SIGTTOU, 1);
         tcsetpgrp(sh->proc.tty, pgid);
 }
-
 
 static void terminal_take(shell* nonnull sh)
 {
@@ -1102,7 +1045,6 @@ static void terminal_take(shell* nonnull sh)
         tcsetpgrp(sh->proc.tty, sh->proc.pgid);
 }
 
-
 static void job_signal(shell* nonnull sh, job* nonnull j, int sig)
 {
         if (j->job_control && j->pgid > 0 && kill(-j->pgid, sig) == 0)
@@ -1111,7 +1053,6 @@ static void job_signal(shell* nonnull sh, job* nonnull j, int sig)
                 if (!j->pdone[k])
                         kill(j->pids[k], sig);
 }
-
 
 static int wait_fg_job(shell* nonnull sh, job* nonnull j)
 {
@@ -1131,7 +1072,6 @@ static int wait_fg_job(shell* nonnull sh, job* nonnull j)
                 return status_from_wait(j->status);
         return 1;
 }
-
 
 static int exec_external(shell* nonnull sh, char* nullable* nonnull argv)
 {
@@ -1174,9 +1114,7 @@ static int exec_external(shell* nonnull sh, char* nullable* nonnull argv)
         return st;
 }
 
-
 /* ================= redirections ================= */
-
 
 static void save_fd(redir_save* nullable sv, int fd)
 {
@@ -1195,7 +1133,6 @@ static void save_fd(redir_save* nullable sv, int fd)
         sv->n++;
 }
 
-
 static void restore_fds(redir_save* nonnull sv)
 {
         fflush(NULL);
@@ -1212,7 +1149,6 @@ static void restore_fds(redir_save* nonnull sv)
         sv->n = sv->cap = 0;
 }
 
-
 static void save_stack_push(redir_save* nonnull sv)
 {
         if (g_save_n == g_save_cap) {
@@ -1221,7 +1157,6 @@ static void save_stack_push(redir_save* nonnull sv)
         }
         g_save_stack[g_save_n++] = sv;
 }
-
 
 static void save_stack_restore(redir_save* nonnull sv)
 {
@@ -1240,13 +1175,11 @@ static void save_stack_restore(redir_save* nonnull sv)
         restore_fds(sv);
 }
 
-
 static void unwind_redirects(int depth)
 {
         while (g_save_n > depth)
                 restore_fds(g_save_stack[--g_save_n]);
 }
-
 
 /* enter a protected frame: snapshot everything the exception path restores */
 static void exn_push(shell* nonnull sh, exn_frame* nonnull f)
@@ -1259,7 +1192,6 @@ static void exn_push(shell* nonnull sh, exn_frame* nonnull f)
         sh->xs.exn = f;
 }
 
-
 /* root frame for a forked child: ignore inherited handlers, but keep the
  * inherited redirect depth so only redirects opened in the child unwind */
 static void exn_push_child(shell* nonnull sh, exn_frame* nonnull f)
@@ -1268,7 +1200,6 @@ static void exn_push_child(shell* nonnull sh, exn_frame* nonnull f)
         exn_push(sh, f);
         f->prev = NULL;
 }
-
 
 /* after a longjmp: restore the snapshot and unlink the frame */
 static void exn_unwind(shell* nonnull sh, exn_frame* nonnull f)
@@ -1279,7 +1210,6 @@ static void exn_unwind(shell* nonnull sh, exn_frame* nonnull f)
         sh->ts.in_err_trap = f->in_err_trap;
         sh->xs.exn = f->prev;
 }
-
 
 static int redirect_to(shell* nonnull sh, redir_save* nullable sv, int from, int to)
 {
@@ -1294,7 +1224,6 @@ static int redirect_to(shell* nonnull sh, redir_save* nullable sv, int from, int
                 return -1;
         return 0;
 }
-
 
 static char* nullable expand_redirect_target(shell* nonnull sh, word* nonnull w, int split)
 {
@@ -1317,7 +1246,6 @@ static char* nullable expand_redirect_target(shell* nonnull sh, word* nonnull w,
         return r;
 }
 
-
 static int memfd_content(const char* nonnull content)
 {
         int fd = memfd_create("evil-hd", MFD_CLOEXEC);
@@ -1339,7 +1267,6 @@ static int memfd_content(const char* nonnull content)
         return fd;
 }
 
-
 static int noclobber_check(shell* nonnull sh, const char* nonnull name)
 {
         if (!sh->opts.noclobber)
@@ -1351,7 +1278,6 @@ static int noclobber_check(shell* nonnull sh, const char* nonnull name)
         }
         return 0;
 }
-
 
 static int redir_file_spec_lookup(redir_type type, redir_file_spec* nonnull spec)
 {
@@ -1378,7 +1304,6 @@ static int redir_file_spec_lookup(redir_type type, redir_file_spec* nonnull spec
         }
 }
 
-
 static int redir_install_memfd(shell* nonnull sh, redir_save* nullable sv, int target,
                                char* nonnull content)
 {
@@ -1396,7 +1321,6 @@ static int redir_install_memfd(shell* nonnull sh, redir_save* nullable sv, int t
                 close(fd);
         return 0;
 }
-
 
 static int apply_redirects(shell* nonnull sh, redirect* nullable r, redir_save* nullable sv)
 {
@@ -1584,9 +1508,7 @@ static int apply_redirects(shell* nonnull sh, redirect* nullable r, redir_save* 
         return 0;
 }
 
-
 /* ================= assignments ================= */
-
 
 static void assign_item_materialize(shell* nonnull sh, assign_item* nonnull ai)
 {
@@ -1597,7 +1519,6 @@ static void assign_item_materialize(shell* nonnull sh, assign_item* nonnull ai)
                         ai->value = expand_assignment_value(sh, ai->rhs_text);
         }
 }
-
 
 static const char* nullable assignment_eq(const char* nonnull s)
 {
@@ -1642,7 +1563,6 @@ static const char* nullable assignment_eq(const char* nonnull s)
         return NULL;
 }
 
-
 static assign_item* nullable make_assign_item(shell* nonnull sh, word* nonnull w)
 {
         const char* nonnull text = w->text;
@@ -1673,7 +1593,6 @@ static assign_item* nullable make_assign_item(shell* nonnull sh, word* nonnull w
         return ai;
 }
 
-
 static void free_assigns(assign_item* nullable a)
 {
         while (a) {
@@ -1687,7 +1606,6 @@ static void free_assigns(assign_item* nullable a)
         }
 }
 
-
 static char* nonnull str_concat(const char* nullable a, const char* nullable b)
 {
         strbuf s;
@@ -1696,7 +1614,6 @@ static char* nonnull str_concat(const char* nullable a, const char* nullable b)
         sb_puts(&s, b ? b : "");
         return sb_finish(&s);
 }
-
 
 /* old + val for +=, arithmetic on integer variables */
 static char* nonnull element_append(shell* nonnull sh, var* nonnull v, const char* nullable old, const char* nonnull val)
@@ -1717,7 +1634,6 @@ static char* nonnull element_append(shell* nonnull sh, var* nonnull v, const cha
         }
         return str_concat(old, val);
 }
-
 
 static int apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* nullable scope)
 {
@@ -1949,7 +1865,6 @@ static int apply_assign(shell* nonnull sh, assign_item* nonnull ai, var_scope* n
         return ret;
 }
 
-
 static const char* nullable array_elem_split(const char* nonnull s,
                                              const char* nullable* nonnull key_end,
                                              int* nonnull eappend)
@@ -1973,7 +1888,6 @@ static const char* nullable array_elem_split(const char* nonnull s,
         return NULL;
 }
 
-
 static void expand_array_values(shell* nonnull sh, word_list* nullable values,
                                 strvec* nonnull vals)
 {
@@ -1995,13 +1909,11 @@ static void expand_array_values(shell* nonnull sh, word_list* nullable values,
         }
 }
 
-
 static char* nonnull convert_array_value(shell* nonnull sh, var* nonnull v,
                                          const char* nonnull value, int* nonnull append)
 {
         return sh_convert_value(sh, v, value, append);
 }
-
 
 static int apply_expanded_array_values(shell* nonnull sh, var* nonnull v,
                                        const strvec* nonnull vals, int append)
@@ -2114,7 +2026,6 @@ static int apply_expanded_array_values(shell* nonnull sh, var* nonnull v,
         return 0;
 }
 
-
 static int apply_array_item(shell* nonnull sh, array_item* nonnull ai, var_scope* nullable scope)
 {
         if (!strcmp(ai->name, "DIRSTACK"))
@@ -2171,7 +2082,6 @@ static int apply_array_item(shell* nonnull sh, array_item* nonnull ai, var_scope
         return sh_apply_array_values(sh, v, ai->values, ai->append);
 }
 
-
 static void free_array_items(array_item* nullable a)
 {
         while (a) {
@@ -2184,7 +2094,6 @@ static void free_array_items(array_item* nullable a)
         }
 }
 
-
 static func_body* nonnull func_body_new(command* nonnull cmd, redirect* nullable redirs)
 {
         func_body* nonnull fb = xmalloc(sizeof(*fb));
@@ -2194,12 +2103,10 @@ static func_body* nonnull func_body_new(command* nonnull cmd, redirect* nullable
         return fb;
 }
 
-
 static void func_body_ref(func_body* nonnull fb)
 {
         fb->refs++;
 }
-
 
 static void func_body_unref(func_body* nonnull fb)
 {
@@ -2209,7 +2116,6 @@ static void func_body_unref(func_body* nonnull fb)
                 free(fb);
         }
 }
-
 
 static unsigned next_func_id = 1;
 
@@ -2248,7 +2154,6 @@ static int define_function(shell* nonnull sh, const char* nonnull name, command*
         return 0;
 }
 
-
 /* push/pop an array element for function frames (BASH_SOURCE, FUNCNAME) */
 
 /* detach the current contents of V into SV, leaving V empty */
@@ -2262,7 +2167,6 @@ static void arr_detach(arr_save* nonnull sv, var* nonnull v)
         v->sparse = NULL;
 }
 
-
 /* iterate the detached contents saved in SV */
 static int arr_saved_next(arr_save* nonnull sv, var_array_iter* nonnull it, intmax_t* nonnull idx, char* nonnull* nonnull val)
 {
@@ -2274,7 +2178,6 @@ static int arr_saved_next(arr_save* nonnull sv, var_array_iter* nonnull it, intm
         }
         return var_array_iter_next(it, idx, val);
 }
-
 
 static arr_save arr_push(shell* nonnull sh, const char* nonnull varname, const char* nonnull value)
 {
@@ -2301,7 +2204,6 @@ static arr_save arr_push(shell* nonnull sh, const char* nonnull varname, const c
         return sv;
 }
 
-
 /* BASH_ARGC/BASH_ARGV are a stack with the newest frame at index 0.
  * Frames are pushed and popped in place (bash's push_args/pop_args), never
  * detached: a main frame seeded while a frame is active must survive that
@@ -2314,7 +2216,6 @@ static var* nonnull arg_array(shell* nonnull sh, const char* nonnull name)
         v->attrs |= V_ARRAY | V_NOASSIGN;
         return v;
 }
-
 
 static void arr_shift_right(var* nonnull v, size_t n)
 {
@@ -2329,7 +2230,6 @@ static void arr_shift_right(var* nonnull v, size_t n)
                         var_array_unset(v, i + (intmax_t)n);
         }
 }
-
 
 static void arr_shift_left(var* nonnull v)
 {
@@ -2346,7 +2246,6 @@ static void arr_shift_left(var* nonnull v)
         var_array_unset(v, max);
 }
 
-
 /* push one call frame: ARGC entry plus its ARGV block, both at index 0 */
 static void args_frame_push(shell* nonnull sh, int argc, char* nullable* nullable argv)
 {
@@ -2360,7 +2259,6 @@ static void args_frame_push(shell* nonnull sh, int argc, char* nullable* nullabl
         for (int i = 0; i < argc; i++)
                 var_array_set(vv, (size_t)i, argv[argc - 1 - i] ? argv[argc - 1 - i] : "");
 }
-
 
 static void args_frame_pop(shell* nonnull sh)
 {
@@ -2377,7 +2275,6 @@ static void args_frame_pop(shell* nonnull sh)
                 arr_shift_left(vv);
 }
 
-
 static void arr_pop(shell* nonnull sh, arr_save* nonnull sv)
 {
         if (!sv->v)
@@ -2393,7 +2290,6 @@ static void arr_pop(shell* nonnull sh, arr_save* nonnull sv)
         cur->sparse = sv->sparse;
 }
 
-
 /* restore positional parameters saved around a function/source/trap; an
  * allocation made inside is freed unless it is the saved one */
 static void positional_restore(shell* nonnull sh, char* nullable* nullable argv, int argc, char* nullable* nullable alloc, size_t cap)
@@ -2408,7 +2304,6 @@ static void positional_restore(shell* nonnull sh, char* nullable* nullable argv,
         sh->cf.argv_alloc = alloc;
         sh->cf.argv_alloc_len = cap;
 }
-
 
 static int exec_function_call(shell* nonnull sh, func_entry* nonnull fn, int argc, char* nullable* nonnull argv)
 {
@@ -2560,7 +2455,6 @@ static int exec_function_call(shell* nonnull sh, func_entry* nonnull fn, int arg
         return st;
 }
 
-
 /* when an EXIT trap exists, catch fatal signals so it can run first */
 static void arm_exit_trap_signals(shell* nonnull sh, int arm)
 {
@@ -2574,7 +2468,6 @@ static void arm_exit_trap_signals(shell* nonnull sh, int arm)
         }
         sh->ts.exit_trap_armed = arm;
 }
-
 
 static void trap_handler(int sig)
 {
@@ -2612,7 +2505,6 @@ static void trap_handler(int sig)
         }
 }
 
-
 static void install_signal_trap(shell* nonnull sh, int sig, const char* nullable action)
 {
         struct sigaction sa;
@@ -2635,7 +2527,6 @@ static void install_signal_trap(shell* nonnull sh, int sig, const char* nullable
         sigaction(sig, &sa, NULL);
         sig_dirty_set(&sh->ts, sig, sa.sa_handler != SIG_DFL);
 }
-
 
 static void run_err_trap(shell* nonnull sh)
 {
@@ -2664,7 +2555,6 @@ static void run_err_trap(shell* nonnull sh)
         sh->lc.status = save;
 }
 
-
 /* ================= dispatch ================= */
 
 static void autocd_echo(int argc, char* nullable* nonnull argv)
@@ -2692,7 +2582,6 @@ static void autocd_echo(int argc, char* nullable* nonnull argv)
         }
         fputc('\n', stderr);
 }
-
 
 static int run_command_argv_bi(shell* nonnull sh, int argc, char* nullable* nonnull argv, int bypass_functions,
                                const builtin* nullable bi)
@@ -2745,14 +2634,12 @@ static int run_command_argv_bi(shell* nonnull sh, int argc, char* nullable* nonn
         return exec_external(sh, argv);
 }
 
-
 static int run_command_argv(shell* nonnull sh, int argc, char* nullable* nonnull argv, int bypass_functions)
 {
         if (argc == 0)
                 return 0;
         return run_command_argv_bi(sh, argc, argv, bypass_functions, find_builtin(sh, argv[0]));
 }
-
 
 static int run_debug_trap(shell* nonnull sh, int line)
 {
@@ -2778,7 +2665,6 @@ static int run_debug_trap(shell* nonnull sh, int line)
         positional_restore(sh, save_argv, save_argc, save_aalloc, save_acap);
         return st;
 }
-
 
 static int exec_argv_redirected(shell* nonnull sh, int argc, char* nullable* nonnull argv, redirect* nullable redirs,
                                 const builtin* nullable bi)
@@ -2812,7 +2698,6 @@ static int exec_argv_redirected(shell* nonnull sh, int argc, char* nullable* non
         }
         return st;
 }
-
 
 static int exec_async(shell* nonnull sh, command* nonnull c)
 {
@@ -2921,7 +2806,6 @@ static int exec_async(shell* nonnull sh, command* nonnull c)
         return 0;
 }
 
-
 /* ================= pipelines ================= */
 
 /* decimal form of a status; BUF needs 25 bytes. avoids snprintf per command */
@@ -2938,7 +2822,6 @@ static const char* nonnull status_text(char* nonnull buf, int st)
                 *--p = '-';
         return p;
 }
-
 
 /* PIPESTATUS=(status of each pipeline element) */
 static void set_pipestatus(shell* nonnull sh, const int* nonnull sts, int n)
@@ -2975,7 +2858,6 @@ static void set_pipestatus(shell* nonnull sh, const int* nonnull sts, int n)
         for (int i = 0; i < n; i++)
                 var_array_set(v, (size_t)i, status_text(buf, sts[i]));
 }
-
 
 static int exec_pipeline(shell* nonnull sh, command* nonnull c)
 {
@@ -3136,7 +3018,6 @@ static int exec_pipeline(shell* nonnull sh, command* nonnull c)
         return st;
 }
 
-
 /* ================= compound commands ================= */
 
 /* Run a command in a "tested" context: an arithmetic error becomes
@@ -3159,7 +3040,6 @@ static int exec_catching_arith(shell* nonnull sh, command* nonnull c)
         return st;
 }
 
-
 /* Run a condition with errexit suppressed, restoring the suppression
  * depth even when it exits non-locally (return/break/continue). */
 static int exec_cond(shell* nonnull sh, command* nonnull c)
@@ -3180,7 +3060,6 @@ static int exec_cond(shell* nonnull sh, command* nonnull c)
         return st;
 }
 
-
 static int exec_if(shell* nonnull sh, command* nonnull c)
 {
         int st = exec_cond(sh, c->u.if_cmd.cond);
@@ -3190,7 +3069,6 @@ static int exec_if(shell* nonnull sh, command* nonnull c)
                 return exec_command(sh, c->u.if_cmd.else_part);
         return 0;
 }
-
 
 /* run a loop body, catching break/continue.
  * returns 0 for normal completion, 1 for break, 2 for continue */
@@ -3245,7 +3123,6 @@ static int run_loop_body(shell* nonnull sh, command* nonnull body, int* nonnull 
         return res;
 }
 
-
 /* run one loop command level; a rethrow skips the decrement */
 static int run_loop_cmd(shell* nonnull sh, command* nonnull body, int* nonnull st, int catch_arith)
 {
@@ -3255,7 +3132,6 @@ static int run_loop_cmd(shell* nonnull sh, command* nonnull body, int* nonnull s
         sh->nest.loop = save;
         return res;
 }
-
 
 static int exec_loop(shell* nonnull sh, command* nonnull c, int until)
 {
@@ -3280,7 +3156,6 @@ static int exec_loop(shell* nonnull sh, command* nonnull c, int until)
         return st;
 }
 
-
 static int number_len(size_t s)
 {
         return s < 10 ? 1 : s < 100  ? 2
@@ -3289,7 +3164,6 @@ static int number_len(size_t s)
                         : s < 100000 ? 5
                                      : 6;
 }
-
 
 /* bash's multi-column select menu (print_select_list) */
 static void select_print_menu(shell* nonnull sh, strvec* nonnull words)
@@ -3345,7 +3219,6 @@ static void select_print_menu(shell* nonnull sh, strvec* nonnull words)
         }
 }
 
-
 static int valid_var_name(const char* nullable s)
 {
         if (!s || !(*s == '_' || isalpha((unsigned char)*s)))
@@ -3355,7 +3228,6 @@ static int valid_var_name(const char* nullable s)
                         return 0;
         return 1;
 }
-
 
 /* evaluate one C-style for header expression */
 static intmax_t for_arith(shell* nonnull sh, const char* nonnull text, int line, int* nonnull err)
@@ -3377,7 +3249,6 @@ static intmax_t for_arith(shell* nonnull sh, const char* nonnull text, int line,
         free(tmp);
         return v;
 }
-
 
 static int exec_for(shell* nonnull sh, command* nonnull c)
 {
@@ -3525,7 +3396,6 @@ static int exec_for(shell* nonnull sh, command* nonnull c)
         return st;
 }
 
-
 static int exec_case(shell* nonnull sh, command* nonnull c)
 {
         strvec wv;
@@ -3595,19 +3465,16 @@ static int exec_case(shell* nonnull sh, command* nonnull c)
         return st;
 }
 
-
 static int procsub_mark(shell* nonnull sh)
 {
         return sh->ec.procsub_n;
 }
-
 
 static void procsub_close(shell* nonnull sh, int mark)
 {
         while (sh->ec.procsub_n > mark)
                 close(sh->ec.procsub_fds[--sh->ec.procsub_n]);
 }
-
 
 static int exec_compound(shell* nonnull sh, command* nonnull c)
 {
@@ -3657,7 +3524,6 @@ static int exec_compound(shell* nonnull sh, command* nonnull c)
         procsub_close(sh, pmark);
         return st;
 }
-
 
 /* ================= coproc ================= */
 
@@ -3762,7 +3628,6 @@ static int exec_coproc(shell* nonnull sh, command* nonnull c)
         return 0;
 }
 
-
 /* ================= time ================= */
 
 static void timeval_add(struct timeval* nonnull a, const struct timeval* nonnull b)
@@ -3775,7 +3640,6 @@ static void timeval_add(struct timeval* nonnull a, const struct timeval* nonnull
         }
 }
 
-
 static void timeval_sub(struct timeval* nonnull a, const struct timeval* nonnull b)
 {
         a->tv_sec -= b->tv_sec;
@@ -3786,12 +3650,10 @@ static void timeval_sub(struct timeval* nonnull a, const struct timeval* nonnull
         }
 }
 
-
 static double tv_seconds(const struct timeval* nonnull tv)
 {
         return (double)tv->tv_sec + (double)tv->tv_usec / 1e6;
 }
-
 
 static void get_shell_times(struct timeval* nonnull user, struct timeval* nonnull sys)
 {
@@ -3808,7 +3670,6 @@ static void get_shell_times(struct timeval* nonnull user, struct timeval* nonnul
         }
 }
 
-
 static void mkfmt(char* nonnull buf, int prec, int lng, const struct timeval* nonnull tv)
 {
         double val = (double)tv->tv_sec + (double)tv->tv_usec / 1e6;
@@ -3819,7 +3680,6 @@ static void mkfmt(char* nonnull buf, int prec, int lng, const struct timeval* no
                 snprintf(buf, 64, "%.*f", prec, val);
         }
 }
-
 
 static void print_formatted_time(shell* nonnull sh, const char* nonnull format,
                                  const struct timeval* nonnull real,
@@ -3876,7 +3736,6 @@ static void print_formatted_time(shell* nonnull sh, const char* nonnull format,
         fputc('\n', stderr); /* bash appends a newline */
 }
 
-
 static void print_times(shell* nonnull sh, int posix, const struct timeval* nonnull real,
                         const struct timeval* nonnull user, const struct timeval* nonnull sys)
 {
@@ -3897,7 +3756,6 @@ static void print_times(shell* nonnull sh, int posix, const struct timeval* nonn
                 (long)sys->tv_sec / 60, (double)(sys->tv_sec % 60) + (double)sys->tv_usec / 1e6);
 }
 
-
 static int exec_time(shell* nonnull sh, command* nonnull c)
 {
         struct timeval t0, t1, u0, s0, u1, s1;
@@ -3913,7 +3771,6 @@ static int exec_time(shell* nonnull sh, command* nonnull c)
         return st;
 }
 
-
 /* restore the scratch arena to CP; with EVIL_DEBUG_ARENA the discarded
  * bytes are poisoned first so stale pointers do not read old data */
 static void scratch_restore(shell* nonnull sh, arena_checkpoint cp)
@@ -3924,7 +3781,6 @@ static void scratch_restore(shell* nonnull sh, arena_checkpoint cp)
 #endif
         arena_restore(&sh->ec.scratch, cp);
 }
-
 
 /* run the left side of a top-level list, resuming after arithmetic or
  * assignment-abort errors (bash file/source semantics) */
@@ -3947,7 +3803,6 @@ static int exec_list_resume(shell* nonnull sh, command* nonnull left)
         sh->xs.exn = f.prev;
         return st;
 }
-
 
 /* ---- xtrace support (PS4 expansion, quoting, BASH_XTRACEFD) ---- */
 
@@ -3996,16 +3851,36 @@ static void xtrace_quote_append(strbuf* nonnull b, const char* nullable s)
                 sb_puts(b, "$'");
                 for (const unsigned char* nonnull p = (const unsigned char*)s; *p; p++) {
                         switch (*p) {
-                        case '\a': sb_puts(b, "\\a"); break;
-                        case '\b': sb_puts(b, "\\b"); break;
-                        case 0x1b: sb_puts(b, "\\E"); break;
-                        case '\f': sb_puts(b, "\\f"); break;
-                        case '\n': sb_puts(b, "\\n"); break;
-                        case '\r': sb_puts(b, "\\r"); break;
-                        case '\t': sb_puts(b, "\\t"); break;
-                        case '\v': sb_puts(b, "\\v"); break;
-                        case '\\': sb_puts(b, "\\\\"); break;
-                        case '\'': sb_puts(b, "\\'"); break;
+                        case '\a':
+                                sb_puts(b, "\\a");
+                                break;
+                        case '\b':
+                                sb_puts(b, "\\b");
+                                break;
+                        case 0x1b:
+                                sb_puts(b, "\\E");
+                                break;
+                        case '\f':
+                                sb_puts(b, "\\f");
+                                break;
+                        case '\n':
+                                sb_puts(b, "\\n");
+                                break;
+                        case '\r':
+                                sb_puts(b, "\\r");
+                                break;
+                        case '\t':
+                                sb_puts(b, "\\t");
+                                break;
+                        case '\v':
+                                sb_puts(b, "\\v");
+                                break;
+                        case '\\':
+                                sb_puts(b, "\\\\");
+                                break;
+                        case '\'':
+                                sb_puts(b, "\\'");
+                                break;
                         default:
                                 if (*p < 0x20 || *p == 0x7f)
                                         sb_printf(b, "\\x%02x", *p);
@@ -4109,7 +3984,6 @@ static int exec_arith_cmd(shell* nonnull sh, command* nonnull c)
         return v == 0 ? 1 : 0;
 }
 
-
 static int exec_cond_cmd(shell* nonnull sh, command* nonnull c)
 {
         set_bash_command(sh, c);
@@ -4151,7 +4025,6 @@ static int exec_cond_cmd(shell* nonnull sh, command* nonnull c)
                 return 2;
         return r ? 0 : 1;
 }
-
 
 static int exec_node_inner(shell* nonnull sh, command* nonnull c)
 {
@@ -4267,7 +4140,6 @@ static int exec_node_inner(shell* nonnull sh, command* nonnull c)
         return 0;
 }
 
-
 /* ================= simple command ================= */
 
 static void sv_push_take(strvec* nonnull sv, char* nonnull s)
@@ -4280,7 +4152,6 @@ static void sv_push_take(strvec* nonnull sv, char* nonnull s)
                 sv_push_owned(sv, s);
         }
 }
-
 
 static job* nullable job_find_stopped(shell* nonnull sh, const char* nonnull name)
 {
@@ -4309,7 +4180,6 @@ static job* nullable job_find_stopped(shell* nonnull sh, const char* nonnull nam
         }
         return best;
 }
-
 
 static int exec_simple(shell* nonnull sh, command* nonnull c)
 {
@@ -4624,7 +4494,6 @@ static int exec_simple(shell* nonnull sh, command* nonnull c)
         return st;
 }
 
-
 static char* nonnull capture_output(shell* nonnull sh, command* nonnull ast)
 {
         int fds[2];
@@ -4683,7 +4552,6 @@ static char* nonnull capture_output(shell* nonnull sh, command* nonnull ast)
         return r;
 }
 
-
 /* ${ cmd; }: run the AST in the current shell with stdout on a temporary
  * file, then read back what it printed (bash function_substitute). Variable
  * changes persist; the substitution value is the captured output. */
@@ -4722,7 +4590,6 @@ static char* nonnull read_captured_output(int fd)
                 r[--len] = 0;
         return r;
 }
-
 
 static int run_ast_stdout(shell* nonnull sh, command* nonnull ast, char* nullable* nonnull out)
 {
@@ -4792,7 +4659,6 @@ static int run_ast_stdout(shell* nonnull sh, command* nonnull ast, char* nullabl
         return st;
 }
 
-
 /* ${| cmd; }: run in the current shell; the result is REPLY (bash).
  * REPLY is an initially-unset local variable for the duration. */
 static int run_ast_capture(shell* nonnull sh, command* nonnull ast, int valsub,
@@ -4825,7 +4691,6 @@ static int run_ast_capture(shell* nonnull sh, command* nonnull ast, int valsub,
         sh->lc.subst = st;
         return st;
 }
-
 
 static pid_t spawn_subshell(shell* nonnull sh, command* nonnull ast, int in_fd, int out_fd)
 {
@@ -4877,7 +4742,6 @@ static pid_t spawn_subshell(shell* nonnull sh, command* nonnull ast, int in_fd, 
         return pid;
 }
 
-
 /* set -t: run the top-level commands one at a time, stopping after the
  * first one when onecmd is on (only for scripts, like bash) */
 /* EVIL_NEST_MAX: nesting limit shared by the parser and the executor */
@@ -4893,7 +4757,6 @@ static int nest_limit(shell* nonnull sh)
         return (int)n;
 }
 
-
 static int exec_onecmd(shell* nonnull sh, command* nullable c)
 {
         if (!c)
@@ -4903,7 +4766,6 @@ static int exec_onecmd(shell* nonnull sh, command* nullable c)
         return exec_command(sh, c);
 }
 
-
 /* setjmp in its own frame: the parser and its counters stay defined after
  * a longjmp out of parse_one (C11 7.13.2.1p3) */
 static command* nullable parse_one_catch(parser* nonnull q)
@@ -4912,7 +4774,6 @@ static command* nullable parse_one_catch(parser* nonnull q)
                 return parse_one(q);
         return NULL;
 }
-
 
 static int exec_text_core_arena(shell* nonnull sh, const char* nullable text, arena* nullable reuse, int resume_mode,
                                 int line_base)
@@ -5036,18 +4897,15 @@ static int exec_text_core_arena(shell* nonnull sh, const char* nullable text, ar
         return st;
 }
 
-
 static int exec_text_core(shell* nonnull sh, const char* nonnull text)
 {
         return exec_text_core_arena(sh, text, NULL, 0, 1);
 }
 
-
 static int exec_text_at(shell* nonnull sh, const char* nonnull text, int line_base)
 {
         return exec_text_core_arena(sh, text, NULL, 0, line_base);
 }
-
 
 /* fetch callback for the reader: append the next line from the input
  * stack to the parser buffer */
@@ -5072,7 +4930,6 @@ static int reader_fetch(parse_input* nonnull pi, void* nonnull ctx)
         }
 }
 
-
 /* Advance the line counter over what a unit consumed. After an alias
  * splice the parser's flat buffer holds the lines fetched to finish the
  * unit; the caller's PI only has the prefix before the splice. */
@@ -5089,7 +4946,6 @@ static void count_unit_lines(parser* nonnull q, parse_input* nonnull pi, size_t 
                                 (*line)++;
         }
 }
-
 
 /* Parse and run one unit from PI at *POS. The parser fetches more text
  * while a construct is incomplete, so its stack is never unwound to the
@@ -5213,12 +5069,10 @@ static int reader_unit(shell* nonnull sh, parse_input* nonnull pi, size_t* nonnu
         return st;
 }
 
-
 shell* nullable sh_current(void)
 {
         return g_sig_shell;
 }
-
 
 /* ================= exceptions ================= */
 
@@ -5232,7 +5086,6 @@ void sh_throw(shell* nonnull sh, int kind, int code, int count)
         longjmp(sh->xs.exn->jb, 1);
 }
 
-
 void sh_error(shell* nonnull sh, int status, const char* nonnull fmt, ...)
 {
         va_list ap;
@@ -5244,7 +5097,6 @@ void sh_error(shell* nonnull sh, int status, const char* nonnull fmt, ...)
         fputc('\n', stderr);
         sh_throw(sh, EXN_FATAL, status, 0);
 }
-
 
 void sh_expand_error(shell* nonnull sh, int status, const char* nonnull fmt, ...)
 {
@@ -5258,7 +5110,6 @@ void sh_expand_error(shell* nonnull sh, int status, const char* nonnull fmt, ...
         sh_throw(sh, EXN_EXPAND, status, 0);
 }
 
-
 void sh_arith_error(shell* nonnull sh, const char* nonnull fmt, ...)
 {
         va_list ap;
@@ -5270,7 +5121,6 @@ void sh_arith_error(shell* nonnull sh, const char* nonnull fmt, ...)
         fputc('\n', stderr);
         sh_throw(sh, EXN_ARITH, 1, 0);
 }
-
 
 int sh_random_next(shell* nonnull sh)
 {
@@ -5289,13 +5139,11 @@ int sh_random_next(shell* nonnull sh)
         return (int)rv;
 }
 
-
 void sh_random_seed(shell* nonnull sh, intmax_t seed)
 {
         sh->rand_state = (unsigned int)seed;
         sh->last_random = 0;
 }
-
 
 void sh_locale_var_changed(shell* nonnull sh, const char* nonnull name)
 {
@@ -5307,11 +5155,16 @@ void sh_locale_var_changed(shell* nonnull sh, const char* nonnull name)
                 const char* name;
                 int category;
         } cats[] = {
-            {"LC_CTYPE", LC_CTYPE},           {"LC_NUMERIC", LC_NUMERIC},
-            {"LC_TIME", LC_TIME},             {"LC_COLLATE", LC_COLLATE},
-            {"LC_MONETARY", LC_MONETARY},     {"LC_MESSAGES", LC_MESSAGES},
-            {"LC_PAPER", LC_PAPER},           {"LC_NAME", LC_NAME},
-            {"LC_ADDRESS", LC_ADDRESS},       {"LC_TELEPHONE", LC_TELEPHONE},
+            {"LC_CTYPE", LC_CTYPE},
+            {"LC_NUMERIC", LC_NUMERIC},
+            {"LC_TIME", LC_TIME},
+            {"LC_COLLATE", LC_COLLATE},
+            {"LC_MONETARY", LC_MONETARY},
+            {"LC_MESSAGES", LC_MESSAGES},
+            {"LC_PAPER", LC_PAPER},
+            {"LC_NAME", LC_NAME},
+            {"LC_ADDRESS", LC_ADDRESS},
+            {"LC_TELEPHONE", LC_TELEPHONE},
             {"LC_MEASUREMENT", LC_MEASUREMENT},
             {"LC_IDENTIFICATION", LC_IDENTIFICATION},
             {"LC_ALL", LC_ALL},
@@ -5340,7 +5193,6 @@ void sh_locale_var_changed(shell* nonnull sh, const char* nonnull name)
         }
 }
 
-
 void sh_sync_special_var(shell* nonnull sh, var* nonnull v)
 {
         char buf[32];
@@ -5358,7 +5210,6 @@ void sh_sync_special_var(shell* nonnull sh, var* nonnull v)
         }
 }
 
-
 int sh_job_reaped(shell* nonnull sh, pid_t pid, int st)
 {
         for (job* nullable j = sh->js.jobs; j; j = j->next)
@@ -5366,7 +5217,6 @@ int sh_job_reaped(shell* nonnull sh, pid_t pid, int st)
                         return 1;
         return 0;
 }
-
 
 void sh_procsub_add(shell* nonnull sh, pid_t pid)
 {
@@ -5377,7 +5227,6 @@ void sh_procsub_add(shell* nonnull sh, pid_t pid)
                 pp = &(*pp)->next;
         *pp = p;
 }
-
 
 void sh_procsub_delete(shell* nonnull sh, pid_t pid)
 {
@@ -5393,7 +5242,6 @@ void sh_procsub_delete(shell* nonnull sh, pid_t pid)
         }
 }
 
-
 void sh_procsub_prune(shell* nonnull sh)
 {
         procsub* nullable* nonnull pp = &sh->js.procs;
@@ -5407,7 +5255,6 @@ void sh_procsub_prune(shell* nonnull sh)
                 }
         }
 }
-
 
 void sh_reap_pending(shell* nonnull sh)
 {
@@ -5441,7 +5288,6 @@ void sh_reap_pending(shell* nonnull sh)
         sigprocmask(SIG_SETMASK, &old, NULL);
 }
 
-
 void sh_reap_reset(shell* nonnull sh)
 {
         sh->js.qhead = sh->js.qtail = 0;
@@ -5455,13 +5301,11 @@ void sh_reap_reset(shell* nonnull sh)
         sh->js.reaped_head = 0;
 }
 
-
 void sh_job_poll(shell* nonnull sh)
 {
         sh_reap_pending(sh);
         sh_procsub_prune(sh);
 }
-
 
 void sh_job_remove(shell* nonnull sh, job* nonnull j)
 {
@@ -5483,13 +5327,11 @@ void sh_job_remove(shell* nonnull sh, job* nonnull j)
         job_free(j);
 }
 
-
 int sh_wait_any_child(shell* nonnull sh, int wait_builtin, pid_t* nonnull out_pid,
                       int* nonnull out_st, int* nullable trap_sig)
 {
         return wait_next_child(sh, wait_builtin, out_pid, out_st, trap_sig);
 }
-
 
 int sh_wait_pid(shell* nonnull sh, pid_t pid, int* nonnull out_st, int wait_builtin,
                 int* nullable trap_sig)
@@ -5516,7 +5358,6 @@ int sh_wait_pid(shell* nonnull sh, pid_t pid, int* nonnull out_st, int wait_buil
                 }
         }
 }
-
 
 /* resolve a job spec: %N, %+, %-, %%, %?string, %string (the % is
  * optional). Returns NULL if nothing matches. */
@@ -5545,7 +5386,6 @@ job* nullable sh_job_by_spec(const shell* nonnull sh, const char* nonnull spec)
         return NULL;
 }
 
-
 job* nullable sh_job_by_number(const shell* nonnull sh, int n)
 {
         for (job* nullable j = sh->js.jobs; j; j = j->next)
@@ -5554,13 +5394,11 @@ job* nullable sh_job_by_number(const shell* nonnull sh, int n)
         return NULL;
 }
 
-
 int sh_job_number(const shell* nonnull sh, const job* nonnull target)
 {
         (void)sh;
         return target->id;
 }
-
 
 char* nullable sh_hash_get(shell* nonnull sh, const char* nonnull name, int bump)
 {
@@ -5571,7 +5409,6 @@ char* nullable sh_hash_get(shell* nonnull sh, const char* nonnull name, int bump
                 h->hits++;
         return h->path;
 }
-
 
 void sh_hash_insert(shell* nonnull sh, const char* nonnull name, const char* nonnull path)
 {
@@ -5586,7 +5423,6 @@ void sh_hash_insert(shell* nonnull sh, const char* nonnull name, const char* non
         }
         h->path = xstrdup(path);
 }
-
 
 int sh_hash_remove(shell* nonnull sh, const char* nonnull name)
 {
@@ -5605,7 +5441,6 @@ int sh_hash_remove(shell* nonnull sh, const char* nonnull name)
         return 1;
 }
 
-
 void sh_hash_clear(shell* nonnull sh)
 {
         while (sh->cmds.hashed) {
@@ -5617,12 +5452,10 @@ void sh_hash_clear(shell* nonnull sh)
         }
 }
 
-
 hashed_cmd* nullable sh_hash_list(const shell* nonnull sh)
 {
         return sh->cmds.hashed;
 }
-
 
 int sh_hash_path(shell* nonnull sh, const char* nonnull name)
 {
@@ -5633,7 +5466,6 @@ int sh_hash_path(shell* nonnull sh, const char* nonnull name)
         free(p);
         return 0;
 }
-
 
 void sh_save_options(shell* nonnull sh)
 {
@@ -5658,7 +5490,6 @@ void sh_save_options(shell* nonnull sh)
         s->next = sh->opts.saves;
         sh->opts.saves = s;
 }
-
 
 void sh_restore_options(shell* nonnull sh)
 {
@@ -5685,7 +5516,6 @@ void sh_restore_options(shell* nonnull sh)
         }
 }
 
-
 int sh_job_bg(shell* nonnull sh, job* nonnull j)
 {
         for (int k = 0; k < j->npids; k++)
@@ -5699,7 +5529,6 @@ int sh_job_bg(shell* nonnull sh, job* nonnull j)
         reset_current(sh);
         return 0;
 }
-
 
 int sh_job_fg_run(shell* nonnull sh, job* nonnull j)
 {
@@ -5731,12 +5560,10 @@ int sh_job_fg_run(shell* nonnull sh, job* nonnull j)
         return st;
 }
 
-
 int sh_job_fg(shell* nonnull sh, job* nonnull j)
 {
         return sh_job_fg_run(sh, j);
 }
-
 
 void sh_job_hangup_all(shell* nonnull sh)
 {
@@ -5748,7 +5575,6 @@ void sh_job_hangup_all(shell* nonnull sh)
                         job_signal(sh, j, SIGCONT);
         }
 }
-
 
 void sh_job_init_control(shell* nonnull sh)
 {
@@ -5774,7 +5600,6 @@ void sh_job_init_control(shell* nonnull sh)
                 tcsetpgrp(tty, pg);
         }
 }
-
 
 int sh_exec_replace(shell* nonnull sh, int argc, char* nullable* nonnull argv, int clear_env,
                     const char* nullable exe)
@@ -5818,7 +5643,6 @@ int sh_exec_replace(shell* nonnull sh, int argc, char* nullable* nonnull argv, i
                 warnx_("%s: %s", cmd, strerror(e));
         return e == ENOENT ? 127 : 126;
 }
-
 
 /* Convert VAL for storage in V: integer evaluation (with the arithmetic
  * form of += on a scalar) and case conversion. APPEND is cleared when the
@@ -5870,7 +5694,6 @@ char* nonnull sh_convert_value(shell* nonnull sh, var* nonnull v, const char* no
         return out;
 }
 
-
 /* Store VAL in V: element KEY of an associative array, element IDX of an
  * indexed one (HAS_IDX), or the scalar value. APPEND is the += form. The
  * caller has already resolved V. Returns 0. */
@@ -5910,7 +5733,6 @@ int sh_element_set(shell* nonnull sh, var* nonnull v, int has_idx, const char* n
         return 0;
 }
 
-
 /* names a restricted shell refuses to assign or unset (bash) */
 int sh_restricted_name(const shell* nonnull sh, const char* nonnull name)
 {
@@ -5919,7 +5741,6 @@ int sh_restricted_name(const shell* nonnull sh, const char* nonnull name)
         return !strcmp(name, "PATH") || !strcmp(name, "SHELL") ||
                !strcmp(name, "ENV") || !strcmp(name, "BASH_ENV");
 }
-
 
 int sh_var_noassign(const shell* nonnull sh, const char* nonnull name)
 {
@@ -5944,7 +5765,6 @@ int sh_var_noassign(const shell* nonnull sh, const char* nonnull name)
         return 1;
 }
 
-
 int sh_apply_array_values(shell* nonnull sh, var* nonnull v, word_list* nullable values, int append)
 {
         strvec vals;
@@ -5953,7 +5773,6 @@ int sh_apply_array_values(shell* nonnull sh, var* nonnull v, word_list* nullable
         sv_free(&vals);
         return r;
 }
-
 
 /* ================= functions ================= */
 
@@ -5965,7 +5784,6 @@ func_entry* nullable sh_find_function(const shell* nonnull sh, const char* nonnu
                         return f;
         return NULL;
 }
-
 
 int sh_unset_function(shell* nonnull sh, const char* nonnull name)
 {
@@ -5999,7 +5817,6 @@ int sh_unset_function(shell* nonnull sh, const char* nonnull name)
         return 0;
 }
 
-
 /* seed the main frame at the bottom (never popped) */
 void sh_args_init(shell* nonnull sh)
 {
@@ -6015,7 +5832,6 @@ void sh_args_init(shell* nonnull sh)
         vv->assigned = 1;
         sh->cf.args_seeded = 1;
 }
-
 
 void sh_set_trap(shell* nonnull sh, int sig, const char* nullable action)
 {
@@ -6061,7 +5877,6 @@ void sh_set_trap(shell* nonnull sh, int sig, const char* nullable action)
                 arm_exit_trap_signals(sh, action && *action && action[0] != '-');
 }
 
-
 /* whether DEBUG trap executes in the current frame (bash semantics) */
 int sh_debug_trap_active(const shell* nonnull sh)
 {
@@ -6082,7 +5897,6 @@ int sh_debug_trap_active(const shell* nonnull sh)
         return 0;
 }
 
-
 /* function depth at which SIG's trap was set (-1 if none) */
 int sh_trap_set_depth(const shell* nonnull sh, int sig)
 {
@@ -6092,7 +5906,6 @@ int sh_trap_set_depth(const shell* nonnull sh, int sig)
         return -1;
 }
 
-
 const char* nullable sh_get_trap(const shell* nonnull sh, int sig)
 {
         for (int i = 0; i < sh->ts.ntrap_entries; i++)
@@ -6100,7 +5913,6 @@ const char* nullable sh_get_trap(const shell* nonnull sh, int sig)
                         return sh->ts.traps[i].action;
         return NULL;
 }
-
 
 void sh_run_pending_traps(shell* nonnull sh)
 {
@@ -6138,7 +5950,6 @@ void sh_run_pending_traps(shell* nonnull sh)
         sh->ts.in_trap = 0;
 }
 
-
 void sh_run_exit_trap(shell* nonnull sh)
 {
         const char* nullable action = sh_get_trap(sh, TRAP_EXIT);
@@ -6156,12 +5967,10 @@ void sh_run_exit_trap(shell* nonnull sh)
         free(copy);
 }
 
-
 int sh_run_argv(shell* nonnull sh, int argc, char* nullable* nonnull argv, int bypass_functions)
 {
         return run_command_argv(sh, argc, argv, bypass_functions);
 }
-
 
 int sh_run_builtin_argv(shell* nonnull sh, int argc, char* nullable* nonnull argv)
 {
@@ -6174,7 +5983,6 @@ int sh_run_builtin_argv(shell* nonnull sh, int argc, char* nullable* nonnull arg
         }
         return bi->fn(sh, argc, argv);
 }
-
 
 /* a coprocess was reaped: close its fds and unset NAME/NAME_PID (bash) */
 void sh_coproc_reap(shell* nonnull sh, job* nonnull j)
@@ -6200,7 +6008,6 @@ void sh_coproc_reap(shell* nonnull sh, job* nonnull j)
                 pv->attrs = 0;
         }
 }
-
 
 int exec_command(shell* nonnull sh, command* nullable c)
 {
@@ -6282,13 +6089,11 @@ int exec_command(shell* nonnull sh, command* nullable c)
         return st;
 }
 
-
 int sh_exec_text_reuse(shell* nonnull sh, const char* nonnull text, int resume_mode)
 {
         int base = sh->ps.current_line > 0 ? sh->ps.current_line : 1;
         return exec_text_core_arena(sh, text, &sh->ar.main, resume_mode ? 2 : 0, base);
 }
-
 
 int sh_run_top(shell* nonnull sh, const char* nonnull text, int resume_top_level)
 {
@@ -6325,7 +6130,6 @@ int sh_run_top(shell* nonnull sh, const char* nonnull text, int resume_top_level
         sh->xs.exn = f.prev;
         return status;
 }
-
 
 /* Read and run commands from the input stack until LIMIT is reached. */
 int sh_run_input(shell* nonnull sh, const input_source* nullable limit)
@@ -6374,7 +6178,6 @@ int sh_run_input(shell* nonnull sh, const input_source* nullable limit)
         return status;
 }
 
-
 int sh_run_string_input(shell* nonnull sh, const char* nonnull text)
 {
         input_source* nullable limit = sh->ps.input;
@@ -6389,19 +6192,16 @@ int sh_run_string_input(shell* nonnull sh, const char* nonnull text)
         return st;
 }
 
-
 int sh_exec_text(shell* nonnull sh, const char* nonnull text)
 {
         return exec_text_core(sh, text);
 }
-
 
 int sh_parse_and_exec(shell* nonnull sh, const char* nonnull text, int interactive_mode)
 {
         (void)interactive_mode;
         return exec_text_core(sh, text);
 }
-
 
 int sh_source(shell* nonnull sh, const char* nonnull path, int argc, char* nullable* nullable argv)
 {
@@ -6481,7 +6281,6 @@ int sh_source(shell* nonnull sh, const char* nonnull path, int argc, char* nulla
         }
         return st;
 }
-
 
 /* ================= init ================= */
 
@@ -6724,9 +6523,7 @@ void shell_init(shell* nonnull sh, char* nullable* nonnull envp)
         }
 }
 
-
 char* nonnull sh_command_to_text(const command* nullable c)
 {
         return command_to_text(c);
 }
-

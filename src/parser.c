@@ -9,7 +9,6 @@
 
 /* token separators (word_stop minus the quote and expansion characters) */
 
-
 /* ================= parser ================= */
 
 /* extra tokens a construct accepts while finishing (the keywords it
@@ -22,17 +21,13 @@
          TOK_LBRACE | TOK_COND_START | TOK_TIME | TOK_BANG | TOK_FUNCTION | \
          TOK_COPROC)
 
-
 /* positions that only ever hold a word: no keyword is classified there
  * (name, case subject/pattern, heredoc-free redirect target, ...) */
 #define TOK_WORD_POS TOK_DEFAULT
 
-
 static const char* nonnull lx_text(lexer* nonnull lx);
 
-
 static const char* nullable word_assignment_eq_n(const char* nonnull s, size_t n);
-
 
 static word* nonnull compile_word(parser* nonnull p, const char* nonnull text, size_t len, int flags);
 
@@ -45,9 +40,7 @@ static void parser_init_common(parser* nonnull p, arena* nonnull a, int base_lin
 
 static void parser_inherit_nest(parser* nonnull p, const parser* nonnull parent);
 
-
 static word* nonnull compile_word(parser* nonnull p, const char* nonnull text, size_t len, int flags);
-
 
 /* ---------- forward decls ---------- */
 
@@ -73,9 +66,7 @@ static void append_braced_words(parser* nonnull p, word_list * nullable * nonnul
 
 static void parse_trailing_redirects(parser* nonnull p, command* nonnull c);
 
-
 /* ================= word IR compiler ================= */
-
 
 static void compile_range(cwctx* nonnull c, const char* nonnull s, const char* nonnull end);
 
@@ -91,7 +82,6 @@ static const unsigned char meta_char[256] = {
     ['<'] = 1,
     ['>'] = 1,
 };
-
 
 /* bytes that end the ordinary fast path of a word */
 static const unsigned char word_stop[256] = {
@@ -111,7 +101,6 @@ static const unsigned char word_stop[256] = {
     ['`'] = 1,
     ['$'] = 1,
 };
-
 
 /* reserved words, classified only when the current masks ask for them */
 static const struct keyword_entry {
@@ -142,12 +131,10 @@ static const struct keyword_entry {
     {"!", TOK_BANG},
 };
 
-
 static int is_meta(char c)
 {
         return meta_char[(unsigned char)c];
 }
-
 
 /* did a quoted run starting at P and ending at Q actually close? Q == END
  * happens both when the closing quote is the last byte and when it is
@@ -157,7 +144,6 @@ static int quote_ended(const char* nonnull p, const char* nonnull q, const char*
         return q < end || (end > p + 1 && end[-1] == close);
 }
 
-
 static const char* nullable token_keyword_text(token_type t)
 {
         for (size_t i = 0; i < sizeof(keywords) / sizeof(keywords[0]); i++)
@@ -165,7 +151,6 @@ static const char* nullable token_keyword_text(token_type t)
                         return keywords[i].kw;
         return NULL;
 }
-
 
 /* keyword comparison ignoring \\<newline> continuations */
 static int keyword_matches(const char* nonnull text, const char* nonnull kw)
@@ -185,7 +170,6 @@ static int keyword_matches(const char* nonnull text, const char* nonnull kw)
         return *text == 0 && *kw == 0;
 }
 
-
 /* same comparison for a span that is not NUL-terminated */
 static int keyword_span_matches(const char* nonnull text, size_t len, const char* nonnull kw)
 {
@@ -204,7 +188,6 @@ static int keyword_span_matches(const char* nonnull text, size_t len, const char
                 text += 2;
         return text == end && *kw == 0;
 }
-
 
 /* keyword for TEXT, or TOK_NONE. ACCEPT gates which keywords are live; the
  * first byte picks the candidates so the common word costs one switch. */
@@ -296,7 +279,6 @@ static token_type keyword_classify(const char* nonnull text, token_mask accept)
         return TOK_NONE;
 }
 
-
 /* is an assignment word acceptable after T? (subset of bash's rule) */
 static int assign_ok_after(token_type t)
 {
@@ -316,7 +298,6 @@ static int assign_ok_after(token_type t)
                 return 0;
         }
 }
-
 
 static const char* nonnull scan_word_end(lexer* nonnull lx, const char* nonnull p, const char* nonnull end)
 {
@@ -513,19 +494,16 @@ static const char* nonnull scan_word_end(lexer* nonnull lx, const char* nonnull 
         return p;
 }
 
-
 /* current slice of the shared input; re-fetch after any refill */
 static const char* nonnull lx_text(lexer* nonnull lx)
 {
         return lx->src->s ? lx->src->s + lx->start : "";
 }
 
-
 static const char* nonnull p_text(parser* nonnull p)
 {
         return lx_text(&p->lx);
 }
-
 
 /* ask the input for more text; returns 1 if the slice grew */
 static int lexer_fetch(lexer* nonnull lx)
@@ -541,13 +519,11 @@ static int lexer_fetch(lexer* nonnull lx)
         return 1;
 }
 
-
 /* refresh a parser's slice length after a nested parse may have fetched */
 static void pi_sync(parser* nonnull p)
 {
         p->lx.len = p->lx.src->len - p->lx.start;
 }
-
 
 static void update_line(lexer* nonnull lx, size_t tok_start)
 {
@@ -565,7 +541,6 @@ static void update_line(lexer* nonnull lx, size_t tok_start)
         lx->line_pos = tok_start;
 }
 
-
 static void hd_push(lexer* nonnull lx, heredoc_spec spec)
 {
         if (lx->hd.n == lx->hd.cap) {
@@ -580,7 +555,6 @@ static void hd_push(lexer* nonnull lx, heredoc_spec spec)
         lx->hd.specs[lx->hd.n++] = spec;
 }
 
-
 static void hd_body_push(lexer* nonnull lx, char* nonnull body)
 {
         if (lx->hd.bn == lx->hd.bcap) {
@@ -593,7 +567,6 @@ static void hd_body_push(lexer* nonnull lx, char* nonnull body)
         }
         lx->hd.bodies[lx->hd.bn++] = body;
 }
-
 
 static char* nonnull quote_remove(arena* nonnull a, const char* nonnull raw)
 {
@@ -628,7 +601,6 @@ static char* nonnull quote_remove(arena* nonnull a, const char* nonnull raw)
         sb_free(&b);
         return r;
 }
-
 
 static void read_heredocs(lexer* nonnull lx)
 {
@@ -708,14 +680,12 @@ static void read_heredocs(lexer* nonnull lx)
                 lx->hd.incomplete = 1;
 }
 
-
 static char* nullable lexer_pop_heredoc(lexer* nonnull lx)
 {
         if (lx->hd.taken >= lx->hd.bn)
                 return NULL;
         return lx->hd.bodies[lx->hd.taken++];
 }
-
 
 static token make_token(lexer* nonnull lx, token_type t, size_t start, size_t end)
 {
@@ -730,7 +700,6 @@ static token make_token(lexer* nonnull lx, token_type t, size_t start, size_t en
         };
         return tok;
 }
-
 
 static token lexer_next_impl(lexer* nonnull lx, token_mask lexer_mask, token_mask term_mask)
 {
@@ -967,14 +936,12 @@ static token lexer_next_impl(lexer* nonnull lx, token_mask lexer_mask, token_mas
         }
 }
 
-
 static token lexer_next(lexer* nonnull lx, token_mask lexer_mask, token_mask term_mask)
 {
         token t = lexer_next_impl(lx, lexer_mask, term_mask);
         lx->last_tok = t.type;
         return t;
 }
-
 
 static void next_token(parser* nonnull p)
 {
@@ -992,7 +959,6 @@ static void next_token(parser* nonnull p)
         }
 }
 
-
 /* re-read the current token under the current masks and flags */
 static void parser_relex(parser* nonnull p)
 {
@@ -1000,7 +966,6 @@ static void parser_relex(parser* nonnull p)
         p->lx.pos = p->tok.start;
         next_token(p);
 }
-
 
 static token peek_token(parser* nonnull p)
 {
@@ -1010,7 +975,6 @@ static token peek_token(parser* nonnull p)
         }
         return p->peeked;
 }
-
 
 /* ---------------- alias expansion ---------------- */
 
@@ -1050,7 +1014,6 @@ static int alias_ok_after(token_type t)
         }
 }
 
-
 /* the token text without line continuations */
 static char* nonnull alias_name_dup(parser* nonnull p, size_t s, size_t e)
 {
@@ -1066,7 +1029,6 @@ static char* nonnull alias_name_dup(parser* nonnull p, size_t s, size_t e)
         return sb_finish(&b);
 }
 
-
 static int alias_active(parser* nonnull p, const char* nonnull name)
 {
         for (size_t i = 0; i < p->al.n; i++)
@@ -1074,7 +1036,6 @@ static int alias_active(parser* nonnull p, const char* nonnull name)
                         return 1;
         return 0;
 }
-
 
 static void alias_push(parser* nonnull p, char* nonnull name, size_t end, int expand_next)
 {
@@ -1088,7 +1049,6 @@ static void alias_push(parser* nonnull p, char* nonnull name, size_t end, int ex
         }
         p->al.stack[p->al.n++] = (alias_exp){name, end, expand_next};
 }
-
 
 /* map an offset in the spliced buffer back to the caller's input */
 static size_t alias_original_offset(parser* nonnull p, size_t flat)
@@ -1105,7 +1065,6 @@ static size_t alias_original_offset(parser* nonnull p, size_t flat)
         }
         return (size_t)((ptrdiff_t)flat - delta);
 }
-
 
 static void alias_edit_note(parser* nonnull p, size_t start, size_t end, size_t vlen)
 {
@@ -1130,7 +1089,6 @@ static void alias_edit_note(parser* nonnull p, size_t start, size_t end, size_t 
         }
         p->al.edits[p->al.edit_n++] = (alias_edit){start, start + vlen, os, oe};
 }
-
 
 static void alias_splice(parser* nonnull p, size_t start, size_t end, const char* nonnull val,
                          size_t vlen, const char* nonnull name)
@@ -1171,7 +1129,6 @@ static void alias_splice(parser* nonnull p, size_t start, size_t end, const char
         if (vlen)
                 p->al.next = 1;
 }
-
 
 /* called by the lexer after it scans a word; 1 = input rewritten */
 static int alias_try(parser* nonnull p, size_t start, size_t end, int quoted)
@@ -1214,7 +1171,6 @@ static int alias_try(parser* nonnull p, size_t start, size_t end, int quoted)
         return expanded;
 }
 
-
 /* The setjmp lives in this frame: objects local to the caller stay defined
  * after a longjmp (C11 7.13.2.1p3). */
 static word* nullable compile_heredoc_word(parser* nonnull hp, const char* nonnull body, size_t blen)
@@ -1223,7 +1179,6 @@ static word* nullable compile_heredoc_word(parser* nonnull hp, const char* nonnu
                 return compile_word(hp, body, blen, WCF_HEREDOC);
         return NULL;
 }
-
 
 /* Heredoc bodies are known at parse time: compile them with heredoc
  * semantics. On a syntax error keep the raw body for the runtime path
@@ -1264,7 +1219,6 @@ static word* nullable compile_heredoc_body(parser* nonnull p, const char* nonnul
         return w;
 }
 
-
 static void resolve_heredocs(parser* nonnull p)
 {
         int had = p->hdq_len != 0;
@@ -1285,7 +1239,6 @@ static void resolve_heredocs(parser* nonnull p)
                 p->read_ahead = p->lx.pos; /* bodies were read past the newline */
 }
 
-
 /* the lexer reported a terminator as EOF without consuming it: skip it
  * and read the next token */
 static void consume_terminator(parser* nonnull p, size_t len)
@@ -1294,7 +1247,6 @@ static void consume_terminator(parser* nonnull p, size_t len)
         next_token(p);
 }
 
-
 static void advance(parser* nonnull p)
 {
         if (p->tok.type == TOK_NEWLINE)
@@ -1302,13 +1254,11 @@ static void advance(parser* nonnull p)
         next_token(p);
 }
 
-
 static void skip_newlines(parser* nonnull p)
 {
         while (p->tok.type == TOK_NEWLINE)
                 advance(p);
 }
-
 
 /* compare a raw word with a keyword, ignoring line continuations
  * (backslash-newline is removed before tokenization in bash) */
@@ -1328,7 +1278,6 @@ static int word_is(const char* nonnull text, const char* nonnull s)
         return *p == 0;
 }
 
-
 /* does the N-byte span contain C? (the text is NUL-terminated at N, but a
  * bounded scan beats a strchr call for short words) */
 static int span_has(const char* nonnull s, size_t n, char c)
@@ -1339,12 +1288,10 @@ static int span_has(const char* nonnull s, size_t n, char c)
         return 0;
 }
 
-
 static int is_word(const token* nonnull t, const char* nonnull s)
 {
         return t->type == TOK_WORD && word_is(t->text, s);
 }
-
 
 static const char* nonnull tok_name(const token* nonnull t)
 {
@@ -1424,7 +1371,6 @@ static const char* nonnull tok_name(const token* nonnull t)
         return "token";
 }
 
-
 static NORETURN void perror_tok(parser* nonnull p, const token* nonnull t, const char* nonnull fmt, ...)
 {
         va_list ap;
@@ -1487,7 +1433,6 @@ static NORETURN void perror_tok(parser* nonnull p, const token* nonnull t, const
         longjmp(*p->jb_cur, 1);
 }
 
-
 static int at_stop(parser* nonnull p, const stopset* nullable s)
 {
         if (p->tok.type == TOK_EOF)
@@ -1497,7 +1442,6 @@ static int at_stop(parser* nonnull p, const stopset* nullable s)
         return (*s & (token_mask)p->tok.type) != 0;
 }
 
-
 static void expect_word(parser* nonnull p, const char* nonnull w)
 {
         if (!is_word(&p->tok, w))
@@ -1505,14 +1449,12 @@ static void expect_word(parser* nonnull p, const char* nonnull w)
         advance(p);
 }
 
-
 /* open keywords as terminators: the lexer may report them as EOF */
 static void term_open(parser* nonnull p, token_mask kws)
 {
         p->term_mask |= kws;
         p->lexer_mask &= ~kws;
 }
-
 
 /* is the current token one of the expected terminators? (word or EOF span) */
 static int term_is(parser* nonnull p, const char* nonnull w)
@@ -1523,7 +1465,6 @@ static int term_is(parser* nonnull p, const char* nonnull w)
                 return 0;
         return keyword_span_matches(p_text(p) + p->tok.start, p->tok.end - p->tok.start, w);
 }
-
 
 /* consume the terminator and read the next token (masks already set) */
 static void term_consume(parser* nonnull p)
@@ -1536,7 +1477,6 @@ static void term_consume(parser* nonnull p)
         }
 }
 
-
 /* ---------- AST constructors ---------- */
 
 static command* nonnull new_cmd(parser* nonnull p, cmd_type t)
@@ -1548,7 +1488,6 @@ static command* nonnull new_cmd(parser* nonnull p, cmd_type t)
         return c;
 }
 
-
 static word* nonnull new_word(parser* nonnull p, const char* nonnull text)
 {
         word* nonnull w = arena_alloc(p->a, sizeof(*w));
@@ -1559,7 +1498,6 @@ static word* nonnull new_word(parser* nonnull p, const char* nonnull text)
         w->explicit_empty = 0;
         return w;
 }
-
 
 /* brace-expanded alternatives of one word (context decides whether
  * brace expansion applies at all) */
@@ -1589,13 +1527,11 @@ static word* nullable new_word_braced(parser* nonnull p, const char* nonnull tex
         return head;
 }
 
-
 /* one word, no brace expansion */
 static word* nonnull new_word_ir(parser* nonnull p, const char* nonnull text, int wflags)
 {
         return compile_word(p, text, strlen(text), wflags);
 }
-
 
 static word_list* nonnull new_word_list(parser* nonnull p, word* nonnull w)
 {
@@ -1604,7 +1540,6 @@ static word_list* nonnull new_word_list(parser* nonnull p, word* nonnull w)
         wl->next = NULL;
         return wl;
 }
-
 
 static command* nonnull new_pipeline(parser* nonnull p, command * nonnull * nonnull cmds, int n, unsigned char* nonnull amp, int negate)
 {
@@ -1615,7 +1550,6 @@ static command* nonnull new_pipeline(parser* nonnull p, command * nonnull * nonn
         c->u.pipeline.negate = negate;
         return c;
 }
-
 
 static command* nonnull new_andor(parser* nonnull p, command * nonnull * nonnull cmds, andor_type* nonnull ops, size_t n)
 {
@@ -1628,7 +1562,6 @@ static command* nonnull new_andor(parser* nonnull p, command * nonnull * nonnull
         return c;
 }
 
-
 static command* nonnull new_list(parser* nonnull p, command * nonnull * nonnull cmds, conn_type* nonnull conns, size_t n)
 {
         command* nonnull c = new_cmd(p, CMD_LIST);
@@ -1640,14 +1573,12 @@ static command* nonnull new_list(parser* nonnull p, command * nonnull * nonnull 
         return c;
 }
 
-
 static command* nonnull new_negate(parser* nonnull p, command* nullable sub)
 {
         command* nonnull c = new_cmd(p, CMD_NEGATE);
         c->u.negate.cmd = sub;
         return c;
 }
-
 
 /* ---------- redirects ---------- */
 
@@ -1671,7 +1602,6 @@ static int is_redirect_tok(token_type t)
                 return 0;
         }
 }
-
 
 static redirect* nonnull parse_redirect(parser* nonnull p)
 {
@@ -1762,7 +1692,6 @@ static redirect* nonnull parse_redirect(parser* nonnull p)
         return r;
 }
 
-
 static void parse_trailing_redirects(parser* nonnull p, command* nonnull c)
 {
         redirect* nullable* nonnull tail = &c->redirs;
@@ -1798,7 +1727,6 @@ static void parse_trailing_redirects(parser* nonnull p, command* nonnull c)
         p->al.redir_list = save_redir_list;
 }
 
-
 /* ---------- arithmetic / conditional raw scans ---------- */
 
 /* find index of the closing `))` for an arithmetic context starting at i */
@@ -1816,7 +1744,6 @@ static size_t dparen_end(parser* nonnull p, size_t i)
                         return SIZE_MAX;
         }
 }
-
 
 static command* nonnull parse_arith_cmd(parser* nonnull p)
 {
@@ -1837,7 +1764,6 @@ static command* nonnull parse_arith_cmd(parser* nonnull p)
         return c;
 }
 
-
 /* ---------- compound commands ---------- */
 
 /* a command list with no actual command: NULL, `{ }', `( )' ... */
@@ -1849,7 +1775,6 @@ static int null_list(const command* nullable c)
                 return null_list(c->u.group.sub);
         return 0;
 }
-
 
 static command* nonnull parse_subshell(parser* nonnull p)
 {
@@ -1880,7 +1805,6 @@ static command* nonnull parse_subshell(parser* nonnull p)
         return c;
 }
 
-
 static command* nonnull parse_group(parser* nonnull p)
 {
         token_mask save_lex = p->lexer_mask;
@@ -1901,7 +1825,6 @@ static command* nonnull parse_group(parser* nonnull p)
         parse_trailing_redirects(p, c);
         return c;
 }
-
 
 static command* nonnull parse_if_impl(parser* nonnull p, int top, int after_kw)
 {
@@ -1968,12 +1891,10 @@ static command* nonnull parse_if_impl(parser* nonnull p, int top, int after_kw)
         return c;
 }
 
-
 static command* nonnull parse_if(parser* nonnull p)
 {
         return parse_if_impl(p, 1, 0);
 }
-
 
 static command* nonnull parse_loop(parser* nonnull p, int until)
 {
@@ -2006,7 +1927,6 @@ static command* nonnull parse_loop(parser* nonnull p, int until)
         return c;
 }
 
-
 static word_list* nullable parse_word_items(parser* nonnull p)
 {
         word_list *nullable head = NULL, *nullable *nonnull tail = &head;
@@ -2017,7 +1937,6 @@ static word_list* nullable parse_word_items(parser* nonnull p)
         }
         return head;
 }
-
 
 static command* nullable parse_loop_body(parser* nonnull p)
 {
@@ -2053,7 +1972,6 @@ static command* nullable parse_loop_body(parser* nonnull p)
         perror_tok(p, &p->tok, "expected `do' or `{' but got %s", tok_name(&p->tok));
         return NULL;
 }
-
 
 static command* nonnull parse_for(parser* nonnull p, int is_select)
 {
@@ -2129,7 +2047,6 @@ static command* nonnull parse_for(parser* nonnull p, int is_select)
         return c;
 }
 
-
 static word_list* nullable parse_case_patterns(parser* nonnull p)
 {
         token_mask save_lex = p->lexer_mask;
@@ -2170,7 +2087,6 @@ static word_list* nullable parse_case_patterns(parser* nonnull p)
         }
         return head;
 }
-
 
 static command* nonnull parse_case(parser* nonnull p)
 {
@@ -2236,13 +2152,11 @@ static command* nonnull parse_case(parser* nonnull p)
         return c;
 }
 
-
 /* cond operand -> word IR (no brace expansion, has tilde/procsub) */
 static word* nonnull cond_compile_operand(void* nonnull owner, const char* nonnull s, size_t n)
 {
         return compile_word((parser*)owner, s, n, WCF_PROCSUB | WCF_TILDE);
 }
-
 
 static void cond_report(parser* nonnull p, size_t start, size_t at)
 {
@@ -2256,7 +2170,6 @@ static void cond_report(parser* nonnull p, size_t start, size_t at)
         p->err.kind = PERR_COND;
         perror_tok(p, &t, "syntax error in conditional expression");
 }
-
 
 static command* nonnull parse_cond(parser* nonnull p)
 {
@@ -2324,7 +2237,6 @@ static command* nonnull parse_cond(parser* nonnull p)
         return c;
 }
 
-
 static int is_compound_cmd(const command* nonnull c)
 {
         switch (c->type) {
@@ -2344,7 +2256,6 @@ static int is_compound_cmd(const command* nonnull c)
         }
 }
 
-
 /* original source text of [start, end), trailing blanks trimmed (arena) */
 static char* nonnull capture_span(parser* nonnull p, size_t start, size_t end)
 {
@@ -2353,7 +2264,6 @@ static char* nonnull capture_span(parser* nonnull p, size_t start, size_t end)
                 end--;
         return arena_strndup(p->a, p_text(p) + start, end - start);
 }
-
 
 static command* nonnull parse_function_keyword(parser* nonnull p)
 {
@@ -2392,7 +2302,6 @@ static command* nonnull parse_function_keyword(parser* nonnull p)
         return c;
 }
 
-
 /* ---------- command ---------- */
 
 static command* nonnull parse_coproc(parser* nonnull p)
@@ -2414,7 +2323,6 @@ static command* nonnull parse_coproc(parser* nonnull p)
         c->u.coproc.body = body;
         return c;
 }
-
 
 static command* nonnull parse_time(parser* nonnull p)
 {
@@ -2451,7 +2359,6 @@ static command* nonnull parse_time(parser* nonnull p)
         return c;
 }
 
-
 static command* nonnull parse_command(parser* nonnull p)
 {
         if (p->tok.type == TOK_LEX_ERROR)
@@ -2465,7 +2372,6 @@ static command* nonnull parse_command(parser* nonnull p)
         p->depth--;
         return c;
 }
-
 
 static command* nonnull parse_command_impl(parser* nonnull p)
 {
@@ -2577,7 +2483,6 @@ static command* nonnull parse_command_impl(parser* nonnull p)
         }
 }
 
-
 static command* nonnull parse_pipeline(parser* nonnull p)
 {
         int negate = 0, bangs = 0;
@@ -2632,7 +2537,6 @@ static command* nonnull parse_pipeline(parser* nonnull p)
         return new_pipeline(p, cmds, n, amp, negate);
 }
 
-
 static command* nonnull parse_and_or(parser* nonnull p)
 {
         command* nonnull c = parse_pipeline(p);
@@ -2660,7 +2564,6 @@ static command* nonnull parse_and_or(parser* nonnull p)
         free(ops);
         return r;
 }
-
 
 static command* nullable parse_list_ex(parser* nonnull p, const stopset* nullable stop, int one_line)
 {
@@ -2736,12 +2639,10 @@ static command* nullable parse_list_ex(parser* nonnull p, const stopset* nullabl
         return r;
 }
 
-
 static command* nullable parse_list(parser* nonnull p, const stopset* nullable stop)
 {
         return parse_list_ex(p, stop, 0);
 }
-
 
 /* ---------- simple command ---------- */
 
@@ -2757,7 +2658,6 @@ static int is_array_assign_word(const char* nonnull text)
                 q++;
         return q[0] == '=' && q[1] == '\0';
 }
-
 
 /* name=, name+=, name[sub]= ... (prefix assignment shape); returns the '=' */
 /* length-bounded form: points at the '=' of NAME[+]= or returns NULL */
@@ -2803,7 +2703,6 @@ static const char* nullable word_assignment_eq_n(const char* nonnull s, size_t n
         return i < n && s[i] == '=' ? s + i : NULL;
 }
 
-
 /* append each brace alternative as its own word_list node */
 static void append_braced_words(parser* nonnull p, word_list * nullable * nonnull * nonnull tailp,
                                 const char* nonnull text, const sub_ref* nullable subs,
@@ -2819,7 +2718,6 @@ static void append_braced_words(parser* nonnull p, word_list * nullable * nonnul
                 chain = next;
         }
 }
-
 
 static elem* nonnull parse_array_assign(parser* nonnull p)
 {
@@ -2871,7 +2769,6 @@ static elem* nonnull parse_array_assign(parser* nonnull p)
         return e;
 }
 
-
 static int is_assign_builtin(const char* nonnull name)
 {
         /* first byte decides, so an ordinary command word costs one switch */
@@ -2890,7 +2787,6 @@ static int is_assign_builtin(const char* nonnull name)
                 return 0;
         }
 }
-
 
 static command* nonnull parse_simple_command(parser* nonnull p)
 {
@@ -2990,7 +2886,6 @@ static command* nonnull parse_simple_command(parser* nonnull p)
         return c;
 }
 
-
 static void cw_flush(cwctx* nonnull c)
 {
         if (c->lit.len == 0) {
@@ -3010,7 +2905,6 @@ static void cw_flush(cwctx* nonnull c)
         sb_init(&c->lit);
 }
 
-
 static void cw_lit(cwctx* nonnull c, const char* nonnull s, size_t n, int quoted)
 {
         if (n == 0)
@@ -3020,7 +2914,6 @@ static void cw_lit(cwctx* nonnull c, const char* nonnull s, size_t n, int quoted
         c->lit_quoted = quoted;
         sb_putn(&c->lit, s, n);
 }
-
 
 static word_part* nonnull cw_emit(cwctx* nonnull c, we_type t)
 {
@@ -3033,7 +2926,6 @@ static word_part* nonnull cw_emit(cwctx* nonnull c, we_type t)
         c->tail = &part->next;
         return part;
 }
-
 
 /* append N bytes to the shared input */
 int parse_input_append(parse_input* nonnull pi, const char* nonnull data, size_t n)
@@ -3059,7 +2951,6 @@ int parse_input_append(parse_input* nonnull pi, const char* nonnull data, size_t
         return 1;
 }
 
-
 /* one line's worth of commands (a compound may span lines); used by the
  * incremental executor */
 command* nullable parse_one(parser* nonnull p)
@@ -3079,7 +2970,6 @@ command* nullable parse_one(parser* nonnull p)
         p->read_ahead = 0;
         return c;
 }
-
 
 /* ---- sub-AST table (shared by nested parsers) ---- */
 
@@ -3104,13 +2994,11 @@ static int sub_debug(void)
 }
 #endif
 
-
 /* parse_sub_ast results: -1 means the fragment ended inside an unfinished
  * construct, so more input could still make it valid. */
 enum { SUB_PARSE_MORE = -1,
        SUB_PARSE_ERROR = 0,
        SUB_PARSE_OK = 1 };
-
 
 /* superset of compile_special(): any of these forces the general path */
 static const unsigned char cw_special_tbl[256] = {
@@ -3126,12 +3014,10 @@ static const unsigned char cw_special_tbl[256] = {
     ['='] = 1,
 };
 
-
 static size_t sub_table_mark(parser* nonnull p)
 {
         return p->subs ? p->subs->n : 0;
 }
-
 
 /* drop the entries of a speculative attempt. Tokens that could still point
  * at them were allocated in the rolled-back arena region and are never
@@ -3141,7 +3027,6 @@ static void sub_table_rewind(parser* nonnull p, size_t n)
         if (p->subs && n <= p->subs->n)
                 p->subs->n = n;
 }
-
 
 static size_t sub_table_add(parser* nonnull p, command* nullable ast)
 {
@@ -3153,7 +3038,6 @@ static size_t sub_table_add(parser* nonnull p, command* nullable ast)
         st->v[st->n] = ast;
         return st->n++;
 }
-
 
 /* refs of one token: appended while its word is scanned. Growth never moves
  * earlier entries (old chunks stay alive in the arena), so a saved token's
@@ -3172,7 +3056,6 @@ static void sub_ref_push(parser* nonnull p, size_t start, size_t end, unsigned k
             (sub_ref){.start = start, .end = end, .index = index, .kind = kind};
 }
 
-
 static int sub_parse_result(const parser* nonnull sp)
 {
         if (sp->lx.hd.incomplete || sp->err.severity == PSEV_INCOMPLETE)
@@ -3184,14 +3067,12 @@ static int sub_parse_result(const parser* nonnull sp)
         return SUB_PARSE_ERROR;
 }
 
-
 /* nested parses share the parent's nesting budget */
 static void parser_inherit_nest(parser* nonnull p, const parser* nonnull parent)
 {
         p->depth = parent->depth + 1;   /* the nested input is one level deeper */
         p->nest_max = parent->nest_max; /* EVIL_NEST_MAX */
 }
-
 
 /* parse a list under SP's error target; 0 when an exception was caught.
  * The setjmp lives in this frame so SP stays defined after a longjmp. */
@@ -3204,7 +3085,6 @@ static int parse_list_catch(parser* nonnull sp, const stopset* nullable ss,
         }
         return 0;
 }
-
 
 /* Parse a nested shell fragment ($(...), <(...), `...`) with the real
  * parser. On failure the arena is rewound to the checkpoint, so the caller
@@ -3263,7 +3143,6 @@ static int parse_sub_ast(parser* nonnull p, const char* nonnull text, size_t len
         return SUB_PARSE_OK;
 }
 
-
 /* parse a ${ command; } funsub body; stops at the closing } */
 static int parse_sub_ast_funsub(parser* nonnull p, const char* nonnull text, size_t len, size_t inner_off,
                                 size_t* nonnull close_out, command * nullable * nonnull ast_out)
@@ -3302,7 +3181,6 @@ static int parse_sub_ast_funsub(parser* nonnull p, const char* nonnull text, siz
         *ast_out = ast;
         return SUB_PARSE_OK;
 }
-
 
 /* live-input variant of parse_sub_ast for the boundary scan: the nested
  * parser shares P's buffer, so a refill inside it is visible to P too. */
@@ -3345,7 +3223,6 @@ static int parse_sub_ast_live(parser* nonnull p, size_t start, size_t inner_off,
         return SUB_PARSE_OK;
 }
 
-
 /* lexer hook: parse a $(...) once to find its real end. The AST is committed
  * to the shared table and referenced by the word token being scanned. */
 static size_t parser_scan_cmdsub(parser* nonnull owner, size_t start)
@@ -3377,7 +3254,6 @@ static size_t parser_scan_cmdsub(parser* nonnull owner, size_t start)
         sub_ref_push(p, start - wstart, start + close + 1 - wstart, kind, index);
         return start + close + 1;
 }
-
 
 /* lexer hook: same for the ${ command; } form */
 /* live-input variant of parse_sub_ast_funsub for the boundary scan */
@@ -3421,7 +3297,6 @@ static int parse_sub_ast_funsub_live(parser* nonnull p, size_t start, size_t inn
         return SUB_PARSE_OK;
 }
 
-
 static size_t parser_scan_funsub(parser* nonnull owner, size_t start)
 {
         parser* nonnull p = owner;
@@ -3451,7 +3326,6 @@ static size_t parser_scan_funsub(parser* nonnull owner, size_t start)
         return start + close + 1;
 }
 
-
 static int param_op_takes_word(const char* nonnull op)
 {
         if (!op[0])
@@ -3464,7 +3338,6 @@ static int param_op_takes_word(const char* nonnull op)
                 return 1;
         return 0;
 }
-
 
 /* the scanned ref for a substitution at offset OFF of the compiled text.
  * Refs are in text order, so one cursor suffices. */
@@ -3480,7 +3353,6 @@ static sub_ref* nullable sub_ref_at(cwctx* nonnull c, size_t off, unsigned kind)
                 return &c->subs[c->sub_i++];
         return NULL;
 }
-
 
 static const char* nonnull compile_dollar(cwctx* nonnull c, const char* nonnull s, const char* nonnull end)
 {
@@ -3776,7 +3648,6 @@ static const char* nonnull compile_dollar(cwctx* nonnull c, const char* nonnull 
         return s + 1;
 }
 
-
 static const char* nonnull compile_backtick(cwctx* nonnull c, const char* nonnull s, const char* nonnull end)
 {
         const char* nonnull q = scan_skip_bt(s, end);
@@ -3807,7 +3678,6 @@ static const char* nonnull compile_backtick(cwctx* nonnull c, const char* nonnul
         return q;
 }
 
-
 static const char* nonnull compile_procsub(cwctx* nonnull c, const char* nonnull s, const char* nonnull end)
 {
         int dir = *s == '>' ? 1 : 0;
@@ -3834,7 +3704,6 @@ static const char* nonnull compile_procsub(cwctx* nonnull c, const char* nonnull
         perror_tok(c->p, &t, "syntax error near unexpected end of file");
 }
 
-
 /* bytes compile_range handles outside of its ordinary run: expansions,
  * quotes and escapes, plus the context-sensitive ones. Conservative: a
  * byte that is only sometimes special still stops the run. */
@@ -3850,7 +3719,6 @@ static int compile_special(unsigned char ch, int flags, int in_dq)
                 return 1;
         return 0;
 }
-
 
 static void compile_range(cwctx* nonnull c, const char* nonnull s, const char* nonnull end)
 {
@@ -4037,7 +3905,6 @@ static void compile_range(cwctx* nonnull c, const char* nonnull s, const char* n
         }
 }
 
-
 static word* nonnull compile_word(parser* nonnull p, const char* nonnull text, size_t len, int flags)
 {
         int in_dq = (flags & (WCF_HEREDOC | WCF_PARAM_DQWORD)) ? 1 : 0;
@@ -4120,7 +3987,6 @@ static word* nonnull compile_word(parser* nonnull p, const char* nonnull text, s
         return w;
 }
 
-
 /* ---------- entry ---------- */
 
 /* shared init: the caller sets the input slice and starts lexing */
@@ -4144,7 +4010,6 @@ static void parser_init_common(parser* nonnull p, arena* nonnull a, int base_lin
         p->lx.scan_funsub = parser_scan_funsub;
 }
 
-
 /* nested parser on P's live input, starting at START */
 static void parser_init_sub(parser* nonnull p, parser* nonnull parent, size_t start, int extglob)
 {
@@ -4161,7 +4026,6 @@ static void parser_init_sub(parser* nonnull p, parser* nonnull parent, size_t st
         next_token(p);
 }
 
-
 /* setjmp in its own frame: P and OK stay defined after a longjmp */
 static word* nullable compile_word_catch(parser* nonnull p, const char* nonnull text, size_t len, int flags,
                                          int* nonnull ok)
@@ -4172,7 +4036,6 @@ static word* nullable compile_word_catch(parser* nonnull p, const char* nonnull 
         }
         return NULL;
 }
-
 
 void parser_init_at(parser* nonnull p, arena* nonnull a, const char* nonnull input, size_t len, int base_line,
                     int extglob, sub_table* nullable subs)
@@ -4185,7 +4048,6 @@ void parser_init_at(parser* nonnull p, arena* nonnull a, const char* nonnull inp
         next_token(p);
 }
 
-
 void parser_init_pi(parser* nonnull p, arena* nonnull a, parse_input* nonnull src,
                     size_t start, int base_line, int extglob, sub_table* nullable subs)
 {
@@ -4196,12 +4058,10 @@ void parser_init_pi(parser* nonnull p, arena* nonnull a, parse_input* nonnull sr
         next_token(p);
 }
 
-
 int parser_alias_pending(const parser* nonnull p)
 {
         return p->al.n > 0 && p->al.stack[p->al.n - 1].end > p->tok.start;
 }
-
 
 void parser_enable_alias(parser* nonnull p, int expand, const char* nullable (*nullable lookup)(const char* nonnull name))
 {
@@ -4217,7 +4077,6 @@ void parser_enable_alias(parser* nonnull p, int expand, const char* nullable (*n
         p->lx.last_tok = TOK_NONE;
         next_token(p);
 }
-
 
 word* nullable parser_compile_string_word(arena* nonnull a, const char* nonnull text, size_t len, int extglob,
                                           int shell_braceexpand, int flags, int* nonnull ok)
@@ -4246,7 +4105,6 @@ word* nullable parser_compile_string_word(arena* nonnull a, const char* nonnull 
                 arena_restore(a, cp);
         return w;
 }
-
 
 word_list* nullable parser_parse_array_rhs(arena* nonnull a, const char* nonnull rhs,
                                            size_t len, int extglob, int* nonnull ok)
@@ -4277,7 +4135,6 @@ word_list* nullable parser_parse_array_rhs(arena* nonnull a, const char* nonnull
         return vals;
 }
 
-
 command* nullable parse_script(parser* nonnull p)
 {
         if (setjmp(p->jb))
@@ -4289,9 +4146,7 @@ command* nullable parse_script(parser* nonnull p)
         return c;
 }
 
-
 const char* nonnull parser_error(const parser* nonnull p)
 {
         return p->err.msg[0] ? p->err.msg : "syntax error";
 }
-

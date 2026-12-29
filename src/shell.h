@@ -41,7 +41,7 @@ typedef struct func_entry {
         char* nullable source_text; /* original definition text (persistent copy) */
         char* nullable body_text;   /* original body text (for environment export) */
         func_body* nonnull body;
-        int line;  /* definition line */
+        int line; /* definition line */
         unsigned id;
         int attrs; /* V_READONLY, ... */
         struct func_entry* nullable next;
@@ -130,9 +130,9 @@ enum {
 
 typedef struct trap_entry {
         int sig;
-        int set_depth; /* function depth when the trap was set */
+        int set_depth;        /* function depth when the trap was set */
         unsigned set_func_id; /* function where the trap was set (0 = none) */
-        int reset;     /* inherited into a subshell but reset there */
+        int reset;            /* inherited into a subshell but reset there */
         char* nullable action;
 } trap_entry;
 
@@ -309,7 +309,7 @@ typedef struct session_state {
         int async_child;
         int job_control; /* effective job control (off in inherited subshells) */
         pid_t job_pgid;
-        int cmd_number; /* interactive command number (\#) */
+        int cmd_number;   /* interactive command number (\#) */
         int xtrace_level; /* parse/eval/substitution indirection for PS4 */
 } session_state;
 

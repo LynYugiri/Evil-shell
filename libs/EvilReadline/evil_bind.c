@@ -581,4 +581,3 @@ int evil_bind_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         return 1;
 }
 #endif
-
