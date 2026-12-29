@@ -1,6 +1,7 @@
 // vim: set sw=8 ts=8 et:
 #include "evil_readline.h"
 
+#include "builtins.h"
 #include "exec.h"
 #include "var.h"
 
@@ -410,7 +411,7 @@ int evil_bind_command(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 warnx_("bind: line editing not supported");
                 return 1;
         }
-        if (!sh->sess.interactive)
+        if (!shell_option_on(sh, "emacs") && !shell_option_on(sh, "vi"))
                 warnx_("bind: warning: line editing not enabled");
         evil_readline_init();
         int flags = 0;
