@@ -219,6 +219,10 @@ int bi_read(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         int argi = 1;
 
         while (argi < argc && argv[argi][0] == '-' && argv[argi][1]) {
+                if (!strcmp(argv[argi], "--")) {
+                        argi++;
+                        break;
+                }
                 const char* nonnull o = argv[argi] + 1;
                 while (*o) {
                         char flag = *o++;
