@@ -440,11 +440,40 @@ static int wait_next_child(shell* nonnull sh, int wait_builtin, pid_t* nonnull o
 }
 
 
+void sh_update_winsize(shell* nonnull sh)
+{
+        if (!sh->shopts.checkwinsize)
+                return;
+        int fd = sh->proc.tty;
+        if (fd < 0 || !isatty(fd)) {
+                if (isatty(STDERR_FILENO))
+                        fd = STDERR_FILENO;
+                else if (isatty(STDIN_FILENO))
+                        fd = STDIN_FILENO;
+                else
+                        return;
+        }
+        struct winsize ws;
+        if (ioctl(fd, TIOCGWINSZ, &ws) != 0 || ws.ws_row == 0 || ws.ws_col == 0)
+                return;
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%u", (unsigned)ws.ws_row);
+        var* nonnull lv = var_set(sh->scope, "LINES");
+        free(lv->value);
+        lv->value = xstrdup(buf);
+        snprintf(buf, sizeof(buf), "%u", (unsigned)ws.ws_col);
+        var* nonnull cv = var_set(sh->scope, "COLUMNS");
+        free(cv->value);
+        cv->value = xstrdup(buf);
+}
+
+
 static int wait_for_pid(shell* nonnull sh, pid_t pid)
 {
         int st = 0;
         if (sh_wait_pid(sh, pid, &st, 0, NULL) != 1)
                 return 127;
+        sh_update_winsize(sh);
         if (WIFSTOPPED(st)) {
                 pid_t pg = getpgid(pid);
                 if (pg < 0)
@@ -5613,6 +5642,7 @@ void sh_job_init_control(shell* nonnull sh)
         if (tty < 0)
                 return;
         sh->proc.tty = tty;
+        sh_update_winsize(sh);
         pid_t pid = getpid(), pg = getpgrp();
         if (pg != pid && setpgid(0, pid) == 0)
                 pg = pid;

@@ -255,6 +255,7 @@ typedef struct shopt_options {
         int cdable_vars;
         int promptvars;
         int patsub_replacement;
+        int checkwinsize;
 } shopt_options;
 
 /* getopts internal state; saved around function calls with local OPTIND.

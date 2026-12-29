@@ -123,6 +123,7 @@ static const shopt_def shopt_defs[] = {
     {"cdable_vars", offsetof(shopt_options, cdable_vars)},
     {"promptvars", offsetof(shopt_options, promptvars)},
     {"patsub_replacement", offsetof(shopt_options, patsub_replacement)},
+    {"checkwinsize", offsetof(shopt_options, checkwinsize)},
 };
 
 

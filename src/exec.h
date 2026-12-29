@@ -99,6 +99,8 @@ void sh_procsub_delete(shell* nonnull sh, pid_t pid);
 void sh_procsub_prune(shell* nonnull sh);
 void sh_job_hangup_all(shell* nonnull sh);
 void sh_job_init_control(shell* nonnull sh);
+/* refresh LINES/COLUMNS from the terminal (checkwinsize) */
+void sh_update_winsize(shell* nonnull sh);
 /* render a command AST back to text (used by declare -f and jobs) */
 char* nonnull sh_command_to_text(const command* nullable c);
 /* `local -': save/restore shell options around a function */
