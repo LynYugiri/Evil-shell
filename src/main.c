@@ -279,6 +279,18 @@ static void run_startup_files(shell* nonnull sh, int login, int interactive, int
         }
 }
 
+static char* nonnull login_argv0(const char* nonnull name, int login)
+{
+        if (!login || name[0] == '-')
+                return xstrdup(name);
+        size_t n = strlen(name);
+        char* nonnull s = xmalloc(n + 2);
+        s[0] = '-';
+        memcpy(s + 1, name, n + 1);
+        return s;
+}
+
+
 int main(int argc, char* nullable* nonnull argv)
 {
         setlocale(LC_ALL, "");
@@ -409,7 +421,7 @@ int main(int argc, char* nullable* nonnull argv)
                         sh.cf.argc = argc - i - 1;
                 } else {
                         /* bash: $0 is the shell as invoked */
-                        sh.cf.argv0 = xstrdup(argv[0]);
+                        sh.cf.argv0 = login_argv0(argv[0], login);
                         sh.cf.argv = NULL;
                         sh.cf.argc = 0;
                 }
@@ -424,7 +436,7 @@ int main(int argc, char* nullable* nonnull argv)
                 bl->attrs |= V_ARRAY;
                 var_array_set(bl, 0, "0");
         } else {
-                sh.cf.argv0 = xstrdup(inv0);
+                sh.cf.argv0 = login_argv0(inv0, login);
                 sh.cf.argv = &argv[i];
                 sh.cf.argc = argc - i;
         }
