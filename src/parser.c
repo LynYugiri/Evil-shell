@@ -2536,13 +2536,14 @@ static command* nonnull parse_command_impl(parser* nonnull p)
                 p->lexer_mask = TOK_WORD_POS; /* do not classify keywords here */
                 token t2 = peek_token(p);
                 if (t2.type == TOK_LPAREN && !span_has(w, p->tok.end - p->tok.start, '=')) {
-                        /* only if it looks like a plain name */
-                        int ok = 1;
-                        for (const char* nonnull q = w; *q; q++)
-                                if (!(isalnum((unsigned char)*q) || strchr("_.:-+@/#", *q))) {
+                        /* bash accepts any WORD token as a function name */
+                        int ok = *w != '\0';
+                        for (const char* nonnull q = w; ok && *q; q++) {
+                                unsigned char ch = (unsigned char)*q;
+                                if (ch <= ' ' || ch == 0x7f ||
+                                    strchr("'\"\\$`;|&<>()[", ch))
                                         ok = 0;
-                                        break;
-                                }
+                        }
                         if (ok) {
                                 size_t fstart = p->tok.start;
                                 command* nonnull c = new_cmd(p, CMD_FUNCTION);
