@@ -1,62 +1,52 @@
 # Evil Shell
 
-**Blazing fast & lightweight bash-compatible modern shell**, written in pure C (C23).
+**A blazing-fast, lightweight, Bash-compatible shell written in pure C (C23).**
 
-## Compatibility
+Evil Shell (`evil`) aims to run real-world Bash scripts and interactive setups without the weight — or the startup cost — of a full Bash implementation.
 
-These projects/programs run directly and correctly under `evil` (with more to be explored):
+## Highlights
 
-```text
-ble.sh
-oh-my-bash
-bash-completion
-portage (All components but ebuilds still lack testing)
-bashtop
-neofetch
-mkinitcpio (Arch Linux)
-makepkg (Arch Linux)
-genfstab
-ldd
-```
-If you find any compatibility issues, please feel free to report them to us, we need your report!
+- **Bash compatibility** — runs everyday scripts, interactive prompts, completion, and shell frameworks.
+- **Interactive shell ready** — supports line editing, history, programmable completion, prompts, job control, and `ble.sh`.
+- **Small & fast** — pure C23 implementation, no runtime dependencies beyond libc.
+- **Drop-in workflow** — invoke it as `evil` or use it as your interactive/login shell.
+
+### Works with
+
+| Project / Tool | Status |
+| --- | --- |
+| `ble.sh` | Works |
+| `oh-my-bash` | Works |
+| `bash-completion` | Works |
+| Portage | Works (most components; `ebuild` still needs testing) |
+| `bashtop` / `neofetch` | Works |
+| Arch Linux tools (`mkinitcpio`, `makepkg`, `genfstab`) | Works |
+| `ldd` | Works |
+
+Found a compatibility issue? Please [open an issue](https://github.com/hllRGB/Evil-shell/issues) — reports are very welcome.
 
 ## Performance
 
-Incredibly fast — even 2x faster than dash under certain circumstances.
+Evil Shell is incredibly fast — even **2x faster than `dash`** under certain workloads.
 
-<img width="1321" height="372" alt="evil_is_faster_than_dash" src="https://github.com/user-attachments/assets/5dad5eb3-1782-44d6-a749-7ff71317b7ee" />
+<img width="1321" height="372" alt="Evil Shell is faster than dash" src="https://github.com/user-attachments/assets/5dad5eb3-1782-44d6-a749-7ff71317b7ee" />
 
-## Limitations
+## Build
 
-- Still in early development; the code changes rapidly.
-- No interactive-mode builtins yet (e.g. `complete`, `bind`), but there is readline support for basic line editing.
-- Android/Termux builds need manual adaptation (Android API 31 required).
-- Not ready for production use.
+### Requirements
 
-## How to run
-
-You need:
-
-```text
-clang
-llvm
-lld
-cmake
-ninja
-bash
-python
-make (optional, for convenience commands)
-```
+- `clang`
+- `llvm`
+- `lld`
+- `cmake`
+- `ninja`
+- `bash`
+- `python`
+- `make` (optional, for convenience targets)
 
 Tested with clang/llvm/lld 23.1.7/8.
 
-See the `Makefile` for build commands:
-
-```bash
-cat Makefile
-```
-
-Or simply use these `make` targets, which invoke `cmake` and friends:
+### Build with Make
 
 ```bash
 make dev       # Debug build
@@ -65,3 +55,15 @@ make test      # Run tests
 make bench     # Run benchmarks
 make clean     # Remove build artifacts
 ```
+
+For the full set of targets, see the [`Makefile`](Makefile). The Make targets wrap `cmake` and friends; you can also drive the build directly with CMake presets.
+
+## Limitations
+
+- Still in early development — the code changes rapidly. **Master is rolling release.**
+- Android/Termux builds need manual adaptation (Android API 31 required).
+- Not ready for production use.
+
+## License
+
+Evil Shell is licensed under the GNU General Public License v2. See [`LICENSE`](LICENSE) for details.
