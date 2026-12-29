@@ -43,8 +43,12 @@ add_executable(evil ${EVIL_SOURCES})
 target_include_directories(evil PRIVATE src libs/EvilReadline)
 target_compile_options(evil PRIVATE
   -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
-  -Wnullability -Wno-nullability-completeness
   -fno-omit-frame-pointer)
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+  # Nullability annotations (_Nonnull/_Nullable) and their warnings are
+  # clang-only; GCC does not recognize the syntax or the flags.
+  target_compile_options(evil PRIVATE -Wnullability -Wno-nullability-completeness)
+endif()
 target_link_libraries(evil PRIVATE m)
 if(EVIL_ENABLE_DEBUG)
   target_compile_definitions(evil PRIVATE EVIL_ENABLE_DEBUG=1)
@@ -70,7 +74,7 @@ if(EVIL_STATIC)
 endif()
 
 option(EVIL_NULLABILITY_COMPLETENESS "Warn about missing nullability annotations" OFF)
-if(EVIL_NULLABILITY_COMPLETENESS)
+if(EVIL_NULLABILITY_COMPLETENESS AND CMAKE_C_COMPILER_ID MATCHES "Clang")
   target_compile_options(evil PRIVATE -Wnullability-completeness)
 endif()
 
