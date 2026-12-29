@@ -23,6 +23,10 @@ Evil Shell (`evil`) aims to run real-world Bash scripts and interactive setups w
 | Arch Linux tools (`mkinitcpio`, `makepkg`, `genfstab`) | Works |
 | `ldd` | Works |
 
+** And more! **
+
+Tested Evil Shell with something? Please add it to [`COMPATIBILITY.md`](COMPATIBILITY.md) so we can track verified software and packages — see the format in the file header.
+
 Found a compatibility issue? Please [open an issue](https://github.com/hllRGB/Evil-shell/issues) — reports are very welcome.
 
 ## Performance
