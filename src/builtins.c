@@ -124,6 +124,7 @@ static const shopt_def shopt_defs[] = {
     {"promptvars", offsetof(shopt_options, promptvars)},
     {"patsub_replacement", offsetof(shopt_options, patsub_replacement)},
     {"checkwinsize", offsetof(shopt_options, checkwinsize)},
+    {"autocd", offsetof(shopt_options, autocd)},
 };
 
 
@@ -5289,7 +5290,7 @@ void shopt_init_defaults(shell* nonnull sh)
         /* bash's remaining options: tracked so listings match, even when
          * the behavior is not implemented (compat*, history, ...) */
         static const char* nullable const state_only[] = {
-            "array_expand_once", "assoc_expand_once", "autocd",
+            "array_expand_once", "assoc_expand_once",
             "bash_source_fullpath", "cdspell", "checkhash", "checkjobs",
             "compat31", "compat32", "compat40", "compat41", "compat42",
             "compat43", "compat44", "direxpand", "dirspell", "gnu_errfmt",

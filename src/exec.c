@@ -2678,6 +2678,41 @@ static int run_command_argv_bi(shell* nonnull sh, int argc, char* nullable* nonn
         }
         if (bi)
                 return bi->fn(sh, argc, argv);
+        if (sh->sess.interactive && sh->shopts.autocd && argv[0][0]) {
+                int is_dir = 0;
+                if (strchr(argv[0], '/')) {
+                        struct stat st;
+                        is_dir = stat(argv[0], &st) == 0 && S_ISDIR(st.st_mode);
+                } else {
+                        char* nullable sp = search_path_exec(sh, argv[0]);
+                        if (sp)
+                                free(sp);
+                        else {
+                                struct stat st;
+                                is_dir = stat(argv[0], &st) == 0 && S_ISDIR(st.st_mode);
+                        }
+                }
+                if (is_dir) {
+                        char* nullable* nullable cdv =
+                            xmalloc(((size_t)argc + 3) * sizeof(*cdv));
+                        cdv[0] = (char*)"cd";
+                        cdv[1] = (char*)"--";
+                        for (int i = 0; i < argc; i++)
+                                cdv[i + 2] = argv[i];
+                        cdv[argc + 2] = NULL;
+                        int st;
+                        func_entry* nullable cdfn = sh_find_function(sh, "cd");
+                        const builtin* nullable cdbi = find_builtin(sh, "cd");
+                        if (cdfn)
+                                st = exec_function_call(sh, cdfn, argc + 2, cdv);
+                        else if (cdbi)
+                                st = cdbi->fn(sh, argc + 2, cdv);
+                        else
+                                st = exec_external(sh, cdv);
+                        free(cdv);
+                        return st;
+                }
+        }
         return exec_external(sh, argv);
 }
 
