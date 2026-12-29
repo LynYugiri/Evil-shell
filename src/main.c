@@ -479,8 +479,14 @@ int main(int argc, char* nullable* nonnull argv)
                 sh.opts.monitor = 0;
                 sh.sess.job_control = 0;
                 sh.opts.restricted = 0;
-                if (interactive)
+                if (interactive) {
                         evil_history_preinit(&sh);
+                        evil_readline_init();
+                        if (evil_readline_get_editing_mode())
+                                setopt_set_by_name(&sh, "vi", 1);
+                        else
+                                setopt_set_by_name(&sh, "emacs", 1);
+                }
                 run_startup_files(&sh, login, interactive, norc, noprofile, rcfile,
                                   act_like_sh, su_shell, privileged);
                 sh.opts.monitor = startup_monitor;

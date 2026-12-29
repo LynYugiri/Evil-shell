@@ -45,6 +45,9 @@ void evil_prompt_print_ps0(struct shell* nonnull sh);
 /* Switch readline editing mode (0 = emacs, 1 = vi). */
 void evil_readline_set_editing_mode(int vi);
 
+/* Current readline editing mode after initialization (0 = emacs, 1 = vi). */
+int evil_readline_get_editing_mode(void);
+
 /* Implementation of the bind builtin. */
 int evil_bind_command(struct shell* nonnull sh, int argc, char* nullable* nonnull argv);
 

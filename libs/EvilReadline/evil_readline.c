@@ -89,6 +89,16 @@ void evil_readline_set_editing_mode(int vi)
 }
 
 
+int evil_readline_get_editing_mode(void)
+{
+#if defined(HAVE_READLINE)
+        return initialized ? rl_editing_mode == 0 : editing_mode_vi;
+#else
+        return editing_mode_vi;
+#endif
+}
+
+
 void evil_readline_init(void)
 {
         if (initialized)
