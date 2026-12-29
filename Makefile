@@ -8,11 +8,11 @@ dev:
 	cmake --preset dev
 	cmake --build --preset dev
 
-release:
+nrelease:
 	cmake --preset release -DCMAKE_C_COMPILER=$(CLANG)
 	cmake --build --preset release
 
-irelease:
+release:
 	cmake --preset irelease -DCMAKE_C_COMPILER=$(CLANG) -DEVIL_ENABLE_DEBUG=ON -DEVIL_ENABLE_HELP=ON
 	cmake --build --preset irelease
 
