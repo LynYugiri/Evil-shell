@@ -3,28 +3,35 @@
 
 import sys
 
-from pty_harness import BASH, Session
+from pty_harness import BASH, Session, extract_marked, strip_ansi
 
 
 def scenario(shell):
     session = Session(shell)
     try:
         session.command(
-            "mkdir -p d1 d2/sub bin; "
+            "mkdir -p d1 d2/sub 'sp ace' bin; "
             "printf '#!/bin/sh\\necho SCRIPT\\n' > bin/d2; chmod +x bin/d2"
         )
         session.command("shopt -s autocd")
         out = []
 
         def run(cmd):
-            raw = session.marked_output(
+            raw = session.command(
                 cmd + '; st=$?; echo "${PTY_BEGIN}${st}:${PWD#$HOME}${PTY_END}"'
             )
-            out.append(raw.replace(session.home, "$HOME").strip())
+            echo = [
+                strip_ansi(line).replace("\r", "").strip().replace(session.home, "$HOME")
+                for line in raw.splitlines()
+                if strip_ansi(line).replace("\r", "").strip().startswith("cd --")
+            ]
+            marked = extract_marked(raw).replace(session.home, "$HOME").strip()
+            out.append((echo, marked))
 
         run('d1')
         run('builtin cd "$HOME"; d2/sub')
         run('builtin cd "$HOME"; "$HOME/d2"')
+        run('builtin cd "$HOME"; "sp ace"')
         run('builtin cd "$HOME"; command d2/sub')
         run('builtin cd "$HOME"; d2 extra')
         run('builtin cd "$HOME"; d1(){ echo FUNC; }; d1; unset -f d1')

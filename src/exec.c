@@ -2664,6 +2664,33 @@ static void run_err_trap(shell* nonnull sh)
 
 /* ================= dispatch ================= */
 
+static void autocd_echo(int argc, char* nullable* nonnull argv)
+{
+        fputs("cd --", stderr);
+        for (int i = 0; i < argc; i++) {
+                const char* nonnull s = argv[i];
+                int need = !*s;
+                for (const char* nonnull p = s; !need && *p; p++)
+                        if (!(isalnum((unsigned char)*p) || strchr("_./:@%+=,~#-", *p)))
+                                need = 1;
+                fputc(' ', stderr);
+                if (!need) {
+                        fputs(s, stderr);
+                        continue;
+                }
+                fputc('\'', stderr);
+                for (const char* nonnull p = s; *p; p++) {
+                        if (*p == '\'')
+                                fputs("'\\''", stderr);
+                        else
+                                fputc(*p, stderr);
+                }
+                fputc('\'', stderr);
+        }
+        fputc('\n', stderr);
+}
+
+
 static int run_command_argv_bi(shell* nonnull sh, int argc, char* nullable* nonnull argv, int bypass_functions,
                                const builtin* nullable bi)
 {
@@ -2693,6 +2720,7 @@ static int run_command_argv_bi(shell* nonnull sh, int argc, char* nullable* nonn
                         }
                 }
                 if (is_dir) {
+                        autocd_echo(argc, argv);
                         char* nullable* nullable cdv =
                             xmalloc(((size_t)argc + 3) * sizeof(*cdv));
                         cdv[0] = (char*)"cd";
