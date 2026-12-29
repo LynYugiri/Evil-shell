@@ -118,7 +118,8 @@ static int put_escape(const char* nonnull* nonnull pp, strbuf* nonnull out, int 
                         sb_putc(out, '\\');
                         sb_putc(out, c);
                         /* wide enough for any unsigned long */
-                        char hb[2 * sizeof(unsigned long) + 1];
+                        // char hb[2 * sizeof(unsigned long) + 1]; // wha
+                        char hb[17]; // gcc says 17 here
                         snprintf(hb, sizeof(hb), "%0*lX", max, v);
                         sb_puts(out, hb);
                 } else {
