@@ -3846,12 +3846,132 @@ static int exec_list_resume(shell* nonnull sh, command* nonnull left)
 }
 
 
+/* ---- xtrace support (PS4 expansion, quoting, BASH_XTRACEFD) ---- */
+
+static void xtrace_prefix(shell* nonnull sh, strbuf* nonnull b)
+{
+        const char* nullable raw = var_get_str(sh->scope, "PS4");
+        if (!raw || !*raw)
+                return;
+        int save = sh->opts.xtrace;
+        sh->opts.xtrace = 0;
+        char* nullable ps4 = sh_prompt_expand_ex(sh, raw, 0);
+        sh->opts.xtrace = save;
+        if (!ps4 || !*ps4) {
+                free(ps4);
+                return;
+        }
+        size_t clen = mb_char_bytes(ps4);
+        if (clen == 0 || clen > strlen(ps4))
+                clen = 1;
+        for (int i = 0; i <= sh->sess.xtrace_level; i++)
+                sb_putn(b, ps4, clen);
+        sb_puts(b, ps4 + clen);
+        free(ps4);
+}
+
+static int xtrace_has_control(const char* nonnull s)
+{
+        for (const unsigned char* nonnull p = (const unsigned char*)s; *p; p++)
+                if (*p < 0x20 || *p == 0x7f)
+                        return 1;
+        return 0;
+}
+
+static int xtrace_meta_char(unsigned char c)
+{
+        return strchr(" \t\n'\"\\$`&|;<>(){}[]*?~!#", c) != NULL;
+}
+
+static void xtrace_quote_append(strbuf* nonnull b, const char* nullable s)
+{
+        if (!s || !*s) {
+                sb_puts(b, "''");
+                return;
+        }
+        if (xtrace_has_control(s)) {
+                sb_puts(b, "$'");
+                for (const unsigned char* nonnull p = (const unsigned char*)s; *p; p++) {
+                        switch (*p) {
+                        case '\a': sb_puts(b, "\\a"); break;
+                        case '\b': sb_puts(b, "\\b"); break;
+                        case 0x1b: sb_puts(b, "\\E"); break;
+                        case '\f': sb_puts(b, "\\f"); break;
+                        case '\n': sb_puts(b, "\\n"); break;
+                        case '\r': sb_puts(b, "\\r"); break;
+                        case '\t': sb_puts(b, "\\t"); break;
+                        case '\v': sb_puts(b, "\\v"); break;
+                        case '\\': sb_puts(b, "\\\\"); break;
+                        case '\'': sb_puts(b, "\\'"); break;
+                        default:
+                                if (*p < 0x20 || *p == 0x7f)
+                                        sb_printf(b, "\\x%02x", *p);
+                                else
+                                        sb_putc(b, *p);
+                        }
+                }
+                sb_putc(b, '\'');
+                return;
+        }
+        int meta = 0;
+        for (const unsigned char* nonnull p = (const unsigned char*)s; *p; p++)
+                if (xtrace_meta_char(*p)) {
+                        meta = 1;
+                        break;
+                }
+        if (!meta) {
+                sb_puts(b, s);
+                return;
+        }
+        sb_putc(b, '\'');
+        for (const char* nonnull p = s; *p; p++) {
+                if (*p == '\'')
+                        sb_puts(b, "'\\''");
+                else
+                        sb_putc(b, *p);
+        }
+        sb_putc(b, '\'');
+}
+
+static void xtrace_emit(shell* nonnull sh, const strbuf* nonnull b)
+{
+        int fd = 2;
+        const char* nullable xfd = var_get_str(sh->scope, "BASH_XTRACEFD");
+        if (xfd && *xfd) {
+                char* nullable end = NULL;
+                long n = strtol(xfd, &end, 10);
+                if (end && *end == '\0' && n >= 0 && n <= INT_MAX && fcntl((int)n, F_GETFD) >= 0)
+                        fd = (int)n;
+        }
+        fflush(stdout);
+        if (fd == 2)
+                fflush(stderr);
+        const char* nonnull p = b->s ? b->s : "";
+        size_t left = b->len;
+        while (left > 0) {
+                ssize_t n = write(fd, p, left);
+                if (n < 0) {
+                        if (errno == EINTR)
+                                continue;
+                        break;
+                }
+                p += (size_t)n;
+                left -= (size_t)n;
+        }
+}
+
 static int exec_arith_cmd(shell* nonnull sh, command* nonnull c)
 {
         set_bash_command(sh, c);
         if (sh->opts.xtrace) {
-                fflush(stdout);
-                fprintf(stderr, "+ (( %s ))\n", c->u.arith.text);
+                strbuf tb;
+                sb_init(&tb);
+                xtrace_prefix(sh, &tb);
+                sb_puts(&tb, "(( ");
+                sb_puts(&tb, c->u.arith.text);
+                sb_puts(&tb, " ))\n");
+                xtrace_emit(sh, &tb);
+                sb_free(&tb);
         }
         int pmark = procsub_mark(sh);
         redir_save sv = {0};
@@ -3891,8 +4011,20 @@ static int exec_cond_cmd(shell* nonnull sh, command* nonnull c)
 {
         set_bash_command(sh, c);
         if (sh->opts.xtrace) {
-                fflush(stdout);
-                fprintf(stderr, "+ [[ %s ]]\n", c->u.cond.text);
+                strbuf tb;
+                sb_init(&tb);
+                xtrace_prefix(sh, &tb);
+                const char* text = c->u.cond.text;
+                while (*text == ' ' || *text == '\t')
+                        text++;
+                size_t tlen = strlen(text);
+                while (tlen > 0 && (text[tlen - 1] == ' ' || text[tlen - 1] == '\t'))
+                        tlen--;
+                sb_puts(&tb, "[[ ");
+                sb_putn(&tb, text, tlen);
+                sb_puts(&tb, " ]]\n");
+                xtrace_emit(sh, &tb);
+                sb_free(&tb);
         }
         int pmark = procsub_mark(sh);
         redir_save sv = {0};
@@ -4199,29 +4331,32 @@ static int exec_simple(shell* nonnull sh, command* nonnull c)
         }
 
         if (sh->opts.xtrace) {
-                fflush(stdout);
-                fputs("+ ", stderr);
+                for (assign_item* nullable ai = assigns; ai; ai = ai->next) {
+                        /* materialize before printing the command trace; nested
+                         * substitutions emit their own trace lines first */
+                        assign_item_materialize(sh, ai);
+                }
+                strbuf tb;
+                sb_init(&tb);
+                xtrace_prefix(sh, &tb);
                 int first = 1;
                 for (assign_item* nullable ai = assigns; ai; ai = ai->next) {
-                        /* expand here so the trace shows the value, not
-                         * "(null)"; apply_assign reuses the cached value */
-                        assign_item_materialize(sh, ai);
                         if (!first)
-                                fputc(' ', stderr);
-                        fprintf(stderr, "%s=%s", ai->name, ai->value);
+                                sb_putc(&tb, ' ');
+                        sb_puts(&tb, ai->name);
+                        sb_putc(&tb, '=');
+                        xtrace_quote_append(&tb, ai->value);
                         first = 0;
                 }
                 for (size_t i = 0; i < words.len; i++) {
                         if (!first)
-                                fputc(' ', stderr);
-                        fputs(words.v[i], stderr);
+                                sb_putc(&tb, ' ');
+                        xtrace_quote_append(&tb, words.v[i]);
                         first = 0;
                 }
-                for (redirect* nullable rr = redirs; rr; rr = rr->next)
-                        fprintf(stderr, " [redir fd=%d type=%d target=%s]", rr->fd, (int)rr->type,
-                                rr->target ? rr->target->text : "-");
-                fputc('\n', stderr);
-                fflush(stderr);
+                sb_putc(&tb, '\n');
+                xtrace_emit(sh, &tb);
+                sb_free(&tb);
         }
 
         if (sh->opts.restricted && words.len > 0 && strchr(words.v[0], '/')) {
@@ -4407,6 +4542,7 @@ static char* nonnull capture_output(shell* nonnull sh, command* nonnull ast)
                 if (!sh->shopts.inherit_errexit)
                         sh->opts.errexit = 0;
                 sh->sess.subshell++;
+                sh->sess.xtrace_level++;
                 reset_subshell(sh, 0);
                 reset_child_signals(sh);
                 exn_frame f;
@@ -4616,6 +4752,7 @@ static pid_t spawn_subshell(shell* nonnull sh, command* nonnull ast, int in_fd, 
                         if (sh->ec.procsub_fds[k] != in_fd && sh->ec.procsub_fds[k] != out_fd)
                                 close(sh->ec.procsub_fds[k]);
                 sh->sess.subshell++;
+                sh->sess.xtrace_level++;
                 reset_subshell(sh, 0);
                 reset_child_signals(sh);
                 exn_frame f;
@@ -6114,6 +6251,7 @@ int sh_source(shell* nonnull sh, const char* nonnull path, int argc, char* nulla
         }
 
         sh->cf.source_depth++;
+        sh->sess.xtrace_level++;
         int save_line = sh->ps.current_line;
         sh->ps.current_line = 1; /* line numbers are relative to the sourced file */
         input_source* nullable limit = sh->ps.input;
@@ -6123,6 +6261,7 @@ int sh_source(shell* nonnull sh, const char* nonnull path, int argc, char* nulla
                 input_pop(&sh->ps.input);
         close(fd);
         sh->ps.current_line = save_line;
+        sh->sess.xtrace_level--;
         sh->cf.source_depth--;
         if (sh->xs.exn_kind == EXN_RETURN) {
                 st = sh->xs.exn_code;

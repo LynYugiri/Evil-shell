@@ -302,6 +302,7 @@ typedef struct session_state {
         int async_child;
         pid_t job_pgid;
         int cmd_number; /* interactive command number (\#) */
+        int xtrace_level; /* parse/eval/substitution indirection for PS4 */
 } session_state;
 
 /* observable results of the last command or expansion ($? $! $_ ...) */

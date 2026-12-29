@@ -4112,7 +4112,9 @@ int bi_eval(shell* nonnull sh, int argc, char* nullable* nonnull argv)
                 sb_puts(&b, argv[i]);
         }
         char* nonnull text = sb_finish(&b);
+        sh->sess.xtrace_level++;
         int st = sh_run_string_input(sh, text);
+        sh->sess.xtrace_level--;
         free(text);
         if (st == 2 && sh->ps.last_parse_error_kind == PERR_ARRAY_ASSIGN)
                 sh_throw(sh, EXN_ABORT, 1, 0);
