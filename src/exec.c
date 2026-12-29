@@ -3430,6 +3430,8 @@ static int exec_for(shell* nonnull sh, command* nonnull c)
                         lv->value = (sel >= 1 && (size_t)sel <= words.len)
                                         ? xstrdup(words.v[sel - 1])
                                         : xstrdup("");
+                        if (lv->name[0] == 'L')
+                                sh_locale_var_changed(sh, lv->name);
                         if (!c->u.for_cmd.body)
                                 continue;
                         int brk = run_loop_cmd(sh, c->u.for_cmd.body, &st, 0);
@@ -3454,6 +3456,8 @@ static int exec_for(shell* nonnull sh, command* nonnull c)
                         free(lv->value);
                         lv->value = xstrdup(words.v[i]);
                 }
+                if (lv->name[0] == 'L')
+                        sh_locale_var_changed(sh, lv->name);
                 if (!c->u.for_cmd.body)
                         continue;
                 int brk = run_loop_cmd(sh, c->u.for_cmd.body, &st, 0);
@@ -5236,6 +5240,50 @@ void sh_random_seed(shell* nonnull sh, intmax_t seed)
 }
 
 
+void sh_locale_var_changed(shell* nonnull sh, const char* nonnull name)
+{
+        if (name[0] != 'L')
+                return;
+        if (strcmp(name, "LANG") != 0 && strncmp(name, "LC_", 3) != 0)
+                return;
+        static const struct {
+                const char* name;
+                int category;
+        } cats[] = {
+            {"LC_CTYPE", LC_CTYPE},           {"LC_NUMERIC", LC_NUMERIC},
+            {"LC_TIME", LC_TIME},             {"LC_COLLATE", LC_COLLATE},
+            {"LC_MONETARY", LC_MONETARY},     {"LC_MESSAGES", LC_MESSAGES},
+            {"LC_PAPER", LC_PAPER},           {"LC_NAME", LC_NAME},
+            {"LC_ADDRESS", LC_ADDRESS},       {"LC_TELEPHONE", LC_TELEPHONE},
+            {"LC_MEASUREMENT", LC_MEASUREMENT},
+            {"LC_IDENTIFICATION", LC_IDENTIFICATION},
+            {"LC_ALL", LC_ALL},
+        };
+        int known = !strcmp(name, "LANG");
+        for (size_t i = 0; !known && i < sizeof(cats) / sizeof(cats[0]); i++)
+                if (!strcmp(name, cats[i].name))
+                        known = 1;
+        if (!known)
+                return;
+        const char* nullable lc_all = var_get_str(sh->scope, "LC_ALL");
+        if (lc_all && *lc_all) {
+                setlocale(LC_ALL, lc_all);
+                return;
+        }
+        const char* nullable lang = var_get_str(sh->scope, "LANG");
+        for (size_t i = 0; i < sizeof(cats) / sizeof(cats[0]); i++) {
+                if (cats[i].category == LC_ALL)
+                        continue;
+                const char* nullable val = var_get_str(sh->scope, cats[i].name);
+                if (!val || !*val)
+                        val = lang;
+                if (!val || !*val)
+                        val = "C";
+                setlocale(cats[i].category, val);
+        }
+}
+
+
 void sh_sync_special_var(shell* nonnull sh, var* nonnull v)
 {
         char buf[32];
@@ -5800,6 +5848,8 @@ int sh_element_set(shell* nonnull sh, var* nonnull v, int has_idx, const char* n
                 free(v->value);
                 v->value = xstrdup(val);
         }
+        if (v->name[0] == 'L')
+                sh_locale_var_changed(sh, v->name);
         return 0;
 }
 
@@ -6446,6 +6496,7 @@ void shell_init(shell* nonnull sh, char* nullable* nonnull envp)
                 v->attrs |= V_EXPORT;
                 free(name);
         }
+        sh_locale_var_changed(sh, "LANG");
         /* defaults */
         struct {
                 const char* nonnull name;

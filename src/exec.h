@@ -28,6 +28,8 @@ int sh_source(shell* nonnull sh, const char* nonnull path, int argc,
 void sh_run_exit_trap(shell* nonnull sh);
 /* refresh a dynamic special variable's display value (RANDOM, SECONDS) */
 void sh_sync_special_var(shell* nonnull sh, var* nonnull v);
+/* reapply locale after a locale-related shell variable changes */
+void sh_locale_var_changed(shell* nonnull sh, const char* nonnull name);
 /* bash-compatible RANDOM generator (Park-Miller + xor fold) */
 int sh_random_next(shell* nonnull sh);
 void sh_random_seed(shell* nonnull sh, intmax_t seed);

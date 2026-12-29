@@ -723,6 +723,11 @@ static void inherit_contents(var* nonnull v, var* nonnull from)
         } else if (from->value) {
                 v->value = xstrdup(from->value);
         }
+        if (v->name[0] == 'L') {
+                shell* nullable sh = sh_current();
+                if (sh)
+                        sh_locale_var_changed(sh, v->name);
+        }
 }
 
 

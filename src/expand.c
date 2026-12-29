@@ -564,6 +564,8 @@ static void assign_named(shell* nonnull sh, pref* nonnull r, const char* nonnull
                 free(v->value);
                 v->value = xstrdup(value);
         }
+        if (v->name[0] == 'L')
+                sh_locale_var_changed(sh, v->name);
 }
 
 

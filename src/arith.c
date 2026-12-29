@@ -491,6 +491,8 @@ static void assign_lval(ap* nonnull a, aval* nonnull l, intmax_t val)
         } else {
                 a_store(v, buf);
         }
+        if (v->name[0] == 'L')
+                sh_locale_var_changed(a->sh, v->name);
         if (!strcmp(v->name, "RANDOM") && v->value)
                 sh_random_seed(a->sh, strtoll(v->value, NULL, 10));
         else if (!strcmp(v->name, "SECONDS") && v->value)

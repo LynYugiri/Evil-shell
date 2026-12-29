@@ -1,6 +1,8 @@
 // vim: set sw=8 ts=8 et:
 #include "var.h"
 
+#include "exec.h"
+
 #define SCOPE_BUCKETS 64
 #define VC_N 64
 
@@ -21,6 +23,15 @@ static unsigned long vc_gen = 1;  /* vcache generation */
 static void var_bump(void)
 {
         var_gen++;
+}
+
+static void locale_var_touched(const char* nonnull name)
+{
+        if (name[0] != 'L')
+                return;
+        shell* nullable sh = sh_current();
+        if (sh)
+                sh_locale_var_changed(sh, name);
 }
 
 
@@ -561,16 +572,21 @@ void scope_free(var_scope* nullable s)
                 return;
         vc_gen++;   /* cached vars in this scope may disappear */
         var_bump(); /* bindings in this scope disappear */
+        int locale_touched = 0;
         for (size_t i = 0; i < s->nbuckets; i++) {
                 var* nullable v = s->buckets[i];
                 while (v) {
                         var* nullable next = v->next;
+                        if (v->name[0] == 'L')
+                                locale_touched = 1;
                         var_free(v);
                         v = next;
                 }
         }
         free(s->buckets);
         free(s);
+        if (locale_touched)
+                locale_var_touched("LANG");
 }
 
 
@@ -684,6 +700,7 @@ var* nonnull var_create(var_scope* nonnull s, const char* nonnull name)
         s->count++;
         vcache_drop_name(hh, name); /* a new binding may shadow a cached one */
         var_bump();
+        locale_var_touched(name);
         return v;
 }
 
@@ -741,6 +758,7 @@ void var_remove(var_scope* nullable s, const char* nonnull name)
                         var_free(v);
                         s->count--;
                         var_bump();
+                        locale_var_touched(name);
                         return;
                 }
                 pp = &(*pp)->next;
@@ -973,5 +991,6 @@ void var_clear(var* nonnull v)
         free(v->assoc);
         v->assoc = NULL;
         v->assoc_cap = 0;
+        locale_var_touched(v->name);
 }
 

@@ -169,6 +169,8 @@ static void set_var_value(shell* nonnull sh, const char* nonnull name, const cha
         var* nonnull v = var_set(sh->scope, name);
         free(v->value);
         v->value = xstrdup(value ? value : "");
+        if (v->name[0] == 'L')
+                sh_locale_var_changed(sh, v->name);
 }
 
 
@@ -3285,6 +3287,8 @@ int bi_getopts(shell* nonnull sh, int argc, char* nullable* nonnull argv)
         nv->value = xmalloc(2);
         nv->value[0] = optchar;
         nv->value[1] = 0;
+        if (nv->name[0] == 'L')
+                sh_locale_var_changed(sh, nv->name);
         return ret;
 }
 
