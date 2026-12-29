@@ -41,6 +41,41 @@ endif()
 
 add_executable(evil ${EVIL_SOURCES})
 target_include_directories(evil PRIVATE src libs/EvilReadline)
+
+# Termux/Android native clang may default to an older API level. memfd_create
+# requires API 30+, so raise the target triple to 31 when needed.
+execute_process(
+  COMMAND ${CMAKE_C_COMPILER} -dM -E -x c /dev/null
+  OUTPUT_VARIABLE EVIL_CC_PREDEFS
+  ERROR_QUIET)
+if(EVIL_CC_PREDEFS MATCHES "#define __ANDROID__ 1")
+  string(REGEX MATCH "#define __ANDROID_MIN_SDK_VERSION__ ([0-9]+)"
+         EVIL_ANDROID_API_MATCH "${EVIL_CC_PREDEFS}")
+  if(EVIL_ANDROID_API_MATCH)
+    set(EVIL_ANDROID_API "${CMAKE_MATCH_1}")
+  else()
+    set(EVIL_ANDROID_API 0)
+  endif()
+  if(EVIL_ANDROID_API LESS 31)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|armv8-a)$")
+      set(EVIL_ANDROID_TARGET aarch64-linux-android31)
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(armv7a?|armv8l)$")
+      set(EVIL_ANDROID_TARGET armv7a-linux-androideabi31)
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64)$")
+      set(EVIL_ANDROID_TARGET x86_64-linux-android31)
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(i[3-6]86|x86)$")
+      set(EVIL_ANDROID_TARGET i686-linux-android31)
+    endif()
+    if(EVIL_ANDROID_TARGET)
+      message(STATUS "Raising Android target from API ${EVIL_ANDROID_API} to 31")
+      target_compile_options(evil PRIVATE --target=${EVIL_ANDROID_TARGET})
+      target_link_options(evil PRIVATE --target=${EVIL_ANDROID_TARGET})
+    else()
+      message(WARNING "Android API ${EVIL_ANDROID_API} is too old; set CMAKE_C_FLAGS=--target=<triple>31")
+    endif()
+  endif()
+endif()
+
 target_compile_options(evil PRIVATE
   -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
   -Wnullability -Wno-nullability-completeness
