@@ -2696,9 +2696,7 @@ static int run_command_argv_bi(shell* nonnull sh, int argc, char* nullable* nonn
 {
         if (argc == 0)
                 return 0;
-        if (bi && bi->special)
-                return bi->fn(sh, argc, argv);
-        if (!bypass_functions) {
+        if (!bypass_functions && !(bi && bi->special && sh->opts.posix)) {
                 func_entry* nullable fn = sh_find_function(sh, argv[0]);
                 if (fn)
                         return exec_function_call(sh, fn, argc, argv);
