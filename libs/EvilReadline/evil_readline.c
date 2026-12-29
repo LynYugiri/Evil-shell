@@ -1,10 +1,58 @@
 // vim: set sw=8 ts=8 et:
 #include "evil_readline.h"
 
+#include <setjmp.h>
+#include <signal.h>
+
+static int readline_interrupted;
+
 #if defined(HAVE_READLINE)
 #include <readline/history.h>
 #include <readline/keymaps.h>
 #include <readline/readline.h>
+
+static sigjmp_buf readline_interrupt_jb;
+static volatile sig_atomic_t readline_got_sigint;
+
+static void readline_sigint_handler(int sig)
+{
+        (void)sig;
+        readline_got_sigint = 1;
+}
+
+static int readline_signal_event_hook(void)
+{
+        if (!readline_got_sigint)
+                return 0;
+        rl_cleanup_after_signal();
+        rl_signal_event_hook = NULL;
+        fputc('\n', rl_outstream);
+        fflush(rl_outstream);
+        siglongjmp(readline_interrupt_jb, 1);
+        return 0;
+}
+
+static char* nullable readline_read_with_sigint(const char* nonnull prompt)
+{
+        struct sigaction sa;
+        struct sigaction old;
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_handler = readline_sigint_handler;
+        sigemptyset(&sa.sa_mask);
+        sigaction(SIGINT, &sa, &old);
+        readline_got_sigint = 0;
+        if (sigsetjmp(readline_interrupt_jb, 1)) {
+                readline_got_sigint = 0;
+                readline_interrupted = 1;
+                sigaction(SIGINT, &old, NULL);
+                return NULL;
+        }
+        rl_signal_event_hook = readline_signal_event_hook;
+        char* nullable line = readline(prompt);
+        rl_signal_event_hook = NULL;
+        sigaction(SIGINT, &old, NULL);
+        return line;
+}
 
 static int evil_magic_space(int count, int key)
 {
@@ -125,7 +173,7 @@ char* nullable evil_readline_read(const char* nonnull prompt)
 {
         evil_readline_init();
 #if defined(HAVE_READLINE)
-        return readline(prompt);
+        return readline_read_with_sigint(prompt);
 #else
         fputs(prompt, stderr);
         fflush(stderr);
@@ -219,6 +267,14 @@ char* nullable evil_readline_read_edit(FILE* nonnull instream,
         (void)opts;
         return evil_readline_read(opts->prompt ? opts->prompt : "");
 #endif
+}
+
+
+int evil_readline_take_interrupt(void)
+{
+        int r = readline_interrupted;
+        readline_interrupted = 0;
+        return r;
 }
 
 

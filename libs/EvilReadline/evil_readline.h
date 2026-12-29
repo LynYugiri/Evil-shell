@@ -16,6 +16,9 @@ int evil_readline_is_enabled(void);
  * newline, or NULL on EOF/error. The caller owns the returned string. */
 char* nullable evil_readline_read(const char* nonnull prompt);
 
+/* Last evil_readline_read was aborted by Ctrl-C; clears the flag. */
+int evil_readline_take_interrupt(void);
+
 /* read -e / read -E helper. */
 typedef struct evil_readline_edit_opts {
         const char* nullable prompt;

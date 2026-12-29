@@ -38,6 +38,14 @@ static int repl(shell* nonnull sh)
                 char* nonnull prompt = sh_prompt_expand_ex(sh, raw, evil_readline_is_enabled());
                 char* nullable line = evil_readline_read(prompt);
                 free(prompt);
+                if (evil_readline_take_interrupt()) {
+                        if (pending.len) {
+                                sb_free(&pending);
+                                sb_init(&pending);
+                        }
+                        sh->lc.status = 130;
+                        continue;
+                }
                 if (sh->xs.exn_kind == EXN_EXIT) {
                         status = sh->xs.exn_code;
                         sh->xs.exn_kind = EXN_NONE;
