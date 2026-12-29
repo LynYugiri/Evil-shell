@@ -2254,7 +2254,7 @@ static int expand_ref(expctx* nonnull e, pref* nonnull r, pval* nonnull v,
                 /* a name with spaces, slashes, ... is an error (bash) */
                 if (strspn(indirect_name,
                            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                           "0123456789_@*#?$!") != strlen(indirect_name))
+                           "0123456789_@*#?$!-") != strlen(indirect_name))
                         sh_expand_error(sh, 1, "%s: invalid variable name", indirect_name);
         }
 
