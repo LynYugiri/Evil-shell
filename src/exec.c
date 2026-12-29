@@ -98,6 +98,15 @@ static int g_save_n; /* active redirect-save depth (defined with the stack below
 static hot_var hv_pipestatus = {NULL, 0};
 
 
+static unsigned func_hash_bucket(const char* nonnull name)
+{
+        unsigned h = 5381;
+        for (const unsigned char* p = (const unsigned char*)name; *p; p++)
+                h = ((h << 5) + h) ^ *p;
+        return h & (FUNC_HASH_BUCKETS - 1);
+}
+
+
 static var* nonnull hot_var_get(var_scope* nonnull scope, hot_var* nonnull hv, const char* nonnull name)
 {
         var* nullable v = hv->v;
@@ -2216,6 +2225,9 @@ static int define_function(shell* nonnull sh, const char* nonnull name, command*
                 f->name = xstrdup(name);
                 f->next = sh->cmds.functions;
                 sh->cmds.functions = f;
+                unsigned b = func_hash_bucket(name);
+                f->hnext = sh->cmds.func_hash[b];
+                sh->cmds.func_hash[b] = f;
         } else {
                 func_body_unref(f->body);
         }
@@ -5840,7 +5852,8 @@ int sh_apply_array_values(shell* nonnull sh, var* nonnull v, word_list* nullable
 
 func_entry* nullable sh_find_function(const shell* nonnull sh, const char* nonnull name)
 {
-        for (func_entry* nullable f = sh->cmds.functions; f; f = f->next)
+        unsigned b = func_hash_bucket(name);
+        for (func_entry* nullable f = sh->cmds.func_hash[b]; f; f = f->hnext)
                 if (!strcmp(f->name, name))
                         return f;
         return NULL;
@@ -5858,6 +5871,14 @@ int sh_unset_function(shell* nonnull sh, const char* nonnull name)
                                 return 1;
                         }
                         *pp = d->next;
+                        unsigned b = func_hash_bucket(d->name);
+                        for (func_entry* nullable* nonnull hp = &sh->cmds.func_hash[b];
+                             *hp; hp = &(*hp)->hnext) {
+                                if (*hp == d) {
+                                        *hp = d->hnext;
+                                        break;
+                                }
+                        }
                         func_body_unref(d->body);
                         free(d->name);
                         free(d->source);

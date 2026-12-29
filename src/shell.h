@@ -44,7 +44,10 @@ typedef struct func_entry {
         int line;  /* definition line */
         int attrs; /* V_READONLY, ... */
         struct func_entry* nullable next;
+        struct func_entry* nullable hnext; /* function hash chain */
 } func_entry;
+
+#define FUNC_HASH_BUCKETS 256
 
 typedef struct job {
         int id;    /* stable job number (slot + 1) */
@@ -319,6 +322,7 @@ typedef struct last_cmd {
  * (all inherited by forks) */
 typedef struct cmd_tables {
         func_entry* nullable functions;
+        func_entry* nullable func_hash[FUNC_HASH_BUCKETS];
         hashed_cmd* nullable hashed;
         strvec disabled;
 } cmd_tables;
